@@ -2,9 +2,9 @@
 
 Area 10 of 10 under [ai-agent-skills](https://github.com/hussainaty/ai-agent-skills), which installs every area together.
 
-Everyday security for small projects: the checks a solo developer or small team can run on their own code, keys, dependencies and AI agents. Every check is a command with a pass/fail result, not an opinion, and every skill is measured with `skill-eval` (in skills-ai-agents) against a run without it.
+Everyday security for small projects: the checks a solo developer or small team can run on their own code, keys, dependencies and AI agents. Every check is a command with a pass/fail result, not an opinion. Each skill's lift is to be measured with `skill-eval` (in skills-ai-agents) against a run without it; the table below says where that measurement stands.
 
-Planned skills:
+Skills:
 
 | Skill | Status | What it does |
 |---|---|---|
@@ -19,8 +19,8 @@ Planned skills:
 
 | Skill | Unit tests | Real projects | Lift with `skill-eval` (haiku, 3 runs per arm) |
 |---|---|---|---|
-| `secret-scan-and-rotate` | 17 pass: key formats, history-only keys and files, quoted JSON names, non-ASCII paths, monorepo subfolders, git-ignored local `.env` as info, masking | Skills repo, full history: 0 findings, about 10 s | Not measured yet. The case that needs a shell (`leak-in-history`) can't run on Windows, where `plugin eval` refuses unsandboxed shells; it needs Linux or macOS. The advice-only case was too easy (1.00 with and without) and was dropped |
-| `secure-baseline` | 13 pass: 14 planted problems found by id, clean project passes, no false alarms on test files, ignored `.env`, server-side service_role, non-Supabase SQL, multi-stage Dockerfiles; headers against a local server | Two real projects: 0 FAIL, 2 WARN each, after fixing 2 false alarms the first real run found | Not measured yet. The read-only `launch-readiness` case can't run the script (no shell), so it only tests the checklist text: 1.00 with and without. In a small repo the model spots these 5 problems by reading. A shell case needs Linux or macOS |
+| `secret-scan-and-rotate` | 24 pass: key formats, history-only keys and files, quoted JSON names, non-ASCII paths, monorepo subfolders, git-ignored local `.env` as info, masking, Supabase anon vs service_role keys, history reported as not scanned instead of "clean" | Umbrella and all 10 area repos, each with full history: 0 findings | Not measured yet. The case that needs a shell (`leak-in-history`) can't run on Windows, where `plugin eval` refuses unsandboxed shells; it needs Linux or macOS. The advice-only case was too easy (1.00 with and without) and was dropped |
+| `secure-baseline` | 15 pass: 14 planted problems found by id, clean project passes, no false alarms on test files, ignored `.env`, server-side service_role, non-Supabase SQL, multi-stage Dockerfiles; headers against a local server | Two real projects: 0 FAIL, 2 WARN each, after fixing 2 false alarms the first real run found | Not measured yet. The read-only `launch-readiness` case can't run the script (no shell), so it only tests the checklist text: 1.00 with and without. In a small repo the model spots these 5 problems by reading. A shell case needs Linux or macOS |
 
 What the skills add, even without measured lift: the same answer on every run, a CI or pre-commit check that needs no model, git history, and live headers.
 

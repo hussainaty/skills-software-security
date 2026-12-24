@@ -17,9 +17,10 @@ python scripts/secret_scan.py <project-dir> --json findings.json
 ```
 
 - **What it scans:** the working files, plus every commit on every branch (`git log --all -p`).
-- **Exit codes:** 0 clean, 1 findings, 2 bad input. No installs needed.
+- **Exit codes:** 0 clean, 1 findings, 2 bad input, 3 files clean but history not (fully) scanned. No installs needed.
+- **History status is always printed:** either the number of commits scanned, or `history NOT scanned` with the reason (git missing, a refused or unreadable repo, git falling back to a parent repo). A shallow clone is flagged too. In CI, check out the full history first (GitHub Actions: `fetch-depth: 0`); otherwise old leaks are invisible.
 - **What it looks for:**
-  - provider formats: AWS, GitHub, GitLab, Slack, Stripe live, Google, OpenAI, Anthropic, Supabase JWTs;
+  - provider formats: AWS, GitHub, GitLab, Slack, Stripe live, Google, OpenAI, Anthropic, Supabase `sb_secret_` keys, and JWTs. A JWT whose role is `service_role` is named as such; a Supabase `anon` JWT and `sb_publishable_` keys are public by design and are not reported;
   - private-key blocks;
   - URLs with an embedded password;
   - `.env`, `.pem`, `id_rsa` and `credentials.json` files (`.env.example` is fine);
@@ -27,6 +28,8 @@ python scripts/secret_scan.py <project-dir> --json findings.json
 - **`(history only)`** marks a key that is gone from the files but still in history. It still needs rotating.
 - **Git-ignored local files** (like your own `.env`) are listed as info, not as leaks, because they never left the machine.
 - **A subfolder** of a bigger repo works: only that folder's history is scanned.
+- **Submodules have their own history.** Scanning a parent repo doesn't cover them; the scan says how many there are, so scan each one.
+- **An allowed line covers its history too:** once a value is marked `secret-scan: allow`, earlier commits of the same value aren't reported.
 - **Values are masked.** Provider keys show only their public prefix (such as `AKIA` or `ghp_`) plus `********`; passwords and generic secrets are fully masked. Never print, paste or log a full secret, including in your reply to the user.
 - **A documented test key is fine:** add `secret-scan: allow` on that line, with a reason.
 
@@ -42,6 +45,7 @@ Rules for the scan itself:
 | Test-mode, fake or example key | Confirm with the user, then mark `secret-scan: allow` with the reason |
 | `.env` or key file tracked by git | Remove it from git (`git rm --cached`), add it to `.gitignore`, rotate what it held |
 | False positive | Mark it allowed with the reason; if a rule is noisy, say so |
+| Google `AIza` browser key (Firebase web config) | Meant to ship in the app, but restrict it in Google Cloud by HTTP referrer and API, and check the database rules. Rotate only if it was unrestricted |
 
 ## 3. Rotate without breaking the app
 
@@ -63,6 +67,6 @@ Rotating is outward-facing. The user does steps 1 and 4 in the provider's dashbo
 
 ## Measured
 
-- **Unit tests** (`tests/`, 17): planted keys in 4 formats; keys and `.env` files present only in history; quoted JSON key names; non-ASCII paths; a subfolder of a larger repo; git-ignored local `.env` reported as info, not as a leak; masking in output and JSON; a clean project; the allow comment.
-- **Real-repo check:** scanning this skills repo (11 area folders, about 1,000 files, full history) took about 10 s and gave 0 findings. That came after fixing a false positive on `DEFAULT_AUTHORING_SOURCE = PACKAGE_ROOT.parent`.
+- **Unit tests** (`tests/`, 24): planted keys in 4 formats; keys and `.env` files present only in history; quoted JSON key names; non-ASCII paths; a subfolder of a larger repo; git-ignored local `.env` reported as info, not as a leak; masking in output and JSON; a clean project; the allow comment; Supabase anon vs service_role JWTs and new `sb_secret_` keys; allowed values in history; failed, fallback and shallow history reported instead of "clean".
+- **Real-repo check:** the umbrella repo and each of its 10 area repos were scanned separately, with full history (2 to 46 commits each): 0 findings. That came after fixing a false positive on `DEFAULT_AUTHORING_SOURCE = PACKAGE_ROOT.parent`.
 - **Lift:** not measured yet. The eval case `leak-in-history` needs a shell, and `plugin eval` won't sandbox one on Windows. Run it on Linux or macOS.

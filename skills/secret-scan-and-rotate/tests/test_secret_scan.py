@@ -1,4 +1,5 @@
 """Tests for secret_scan.py. Fake keys are built at run time so this file holds no key-shaped string."""
+import base64
 import contextlib
 import io
 import json
@@ -175,6 +176,67 @@ class ReviewFixes(Base):
         f = ss.scan(self.root, history=False)[0]
         self.assertEqual(f["rule"], "url-with-password")
         self.assertNotIn("Hunt", f["masked"])
+
+
+def fake_jwt(role):
+    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+    return enc({"alg": "HS256", "typ": "JWT"}) + "." + enc({"iss": "supabase", "ref": rand(20), "role": role}) + "." + rand(43)
+
+
+class AdvisorFixes(Base):
+    def test_supabase_anon_key_is_not_a_leak(self):
+        self.write("src/supabase.js", f'createClient(url, "{fake_jwt("anon")}")\n')
+        self.assertEqual(ss.scan(self.root, history=False), [])
+
+    def test_supabase_service_role_jwt_is_named(self):
+        self.write("server/admin.js", f'const k = "{fake_jwt("service_role")}"\n')
+        self.assertEqual([f["rule"] for f in ss.scan(self.root, history=False)], ["supabase-service-role-jwt"])
+
+    def test_new_supabase_keys(self):
+        self.write("a.js", 'const pub = "sb_' + 'publishable_' + rand(30) + '"\nconst sec = "sb_' + 'secret_' + rand(30) + '"\n')
+        self.assertEqual([f["rule"] for f in ss.scan(self.root, history=False)], ["supabase-secret-key"])
+
+    def test_allowed_line_also_clears_its_history_copy(self):
+        git(self.root, "init", "-q")
+        self.write("fixture.py", f'K = "{AWS}"\n')
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "add")
+        self.write("fixture.py", f'K = "{AWS}"  # secret-scan: allow (documented fake)\n')
+        git(self.root, "commit", "-qam", "allow")
+        self.assertEqual(ss.scan(self.root), [])
+        self.assertEqual(self.run_cli()[0], 0)
+
+    def test_history_failure_is_not_reported_clean(self):
+        git(self.root, "init", "-q")
+        self.write("a.py", "x = 1\n")
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "add")
+        (self.root / ".git" / "HEAD").write_text("garbage\n", encoding="utf-8")
+        code, text = self.run_cli()
+        self.assertEqual(code, 3, text)
+        self.assertIn("history NOT scanned", text)
+        self.assertNotIn("clean: no leaked", text)
+
+    def test_shallow_clone_is_flagged(self):
+        src = self.root / "src"
+        src.mkdir()
+        git(src, "init", "-q")
+        for i in range(3):
+            (src / "f.txt").write_text(str(i), encoding="utf-8")
+            git(src, "add", "-A"); git(src, "commit", "-qm", f"c{i}")
+        dst = self.root / "shallow"
+        subprocess.run(["git", "clone", "-q", "--depth", "1", src.resolve().as_uri(), str(dst)], check=True, capture_output=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ss.main([str(dst)])
+        self.assertEqual(code, 3, out.getvalue())
+        self.assertIn("SHALLOW", out.getvalue())
+
+    def test_status_reports_commit_count(self):
+        git(self.root, "init", "-q")
+        self.write("a.py", "x = 1\n")
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "add")
+        status = {}
+        ss.scan(self.root, status=status)
+        self.assertEqual((status["scanned"], status["commits"]), (True, 1))
 
 
 class Clean(Base):

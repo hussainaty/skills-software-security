@@ -141,6 +141,19 @@ class ReviewFixes(Project):
         self.write("app/dashboard/page.tsx", "'use client'\ncreateClient(u, process.env.NEXT_PUBLIC_SERVICE_ROLE)\n")
         self.assertEqual(status(bl.baseline(self.root), "service-role-in-frontend"), "FAIL")
 
+    def test_public_prefix_service_role_fails_anywhere(self):
+        self.write("src/api/client.js", "createClient(u, import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY)\n")
+        self.assertEqual(status(bl.baseline(self.root), "service-role-in-frontend"), "FAIL")
+
+    def test_secrets_pass_says_history_was_scanned(self):
+        self.write("a.py", "x = 1\n")
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a"], check=True)
+        r = bl.baseline(self.root)
+        detail = {i["id"]: i["detail"] for i in r.items}["secrets"]
+        self.assertEqual(status(r, "secrets"), "PASS")
+        self.assertIn("git history scanned", detail)
+
     def test_docker_final_stage_decides(self):
         self.write("Dockerfile", "FROM node AS build\nUSER node\nRUN npm ci\nFROM node:20-slim\nCMD node app.js\n")
         self.assertEqual(status(bl.baseline(self.root), "docker-user"), "WARN")

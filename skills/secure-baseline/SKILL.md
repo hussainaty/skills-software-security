@@ -20,7 +20,7 @@ python scripts/baseline.py <project-dir> [--url https://the-users-own-site] [--o
 - **Exit codes:** 0 means no FAIL, 1 means at least one FAIL. Standard library only.
 - **`--url`:** makes one GET request to the live site to read its headers and cookies. Use only the user's own site.
 - **`--online`:** also runs `npm audit` and `pip-audit` if they are installed. Both contact their vulnerability databases.
-- **The `secrets` check** uses `secret-scan-and-rotate` when it is installed next to this skill. Values are always masked.
+- **The `secrets` check** uses `secret-scan-and-rotate` when it is installed next to this skill. Values are always masked. It says whether git history was scanned; when history couldn't be scanned or the clone is shallow, it gives WARN, never PASS.
 - **Test and fixture folders are skipped** for code patterns, so planted examples don't count as findings.
 
 | id | FAIL or WARN when |
@@ -29,7 +29,7 @@ python scripts/baseline.py <project-dir> [--url https://the-users-own-site] [--o
 | gitignore-env | A `.env` file exists and isn't ignored (FAIL); no ignore rule yet (WARN) |
 | lockfile-node, pinned-python | No lockfile; Python requirements with no version bound |
 | debug-mode | `DEBUG = True` or `debug=True` in committed code |
-| service-role-in-frontend | A Supabase `service_role` key is referenced under src/, app/, public/ and similar. It bypasses row-level security |
+| service-role-in-frontend | A Supabase `service_role` key is referenced in frontend folders (server routes such as `app/api/` are fine), or anywhere behind a public env prefix (`VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` and others). It bypasses row-level security |
 | supabase-rls | A migration creates a table but never enables row-level security on it |
 | firebase-open-rules | `allow read, write: if true` |
 | cors-wildcard-credentials | `origin: '*'` together with credentials |
@@ -51,7 +51,7 @@ Scope: only the project and site the user named. Never scan other people's sites
 
 ## Measured
 
-- **Unit tests** (`tests/`, 13):
+- **Unit tests** (`tests/`, 15):
   - planted problems give the expected FAIL or WARN by id;
   - RLS names the exact table;
   - a clean project gives no FAIL and no WARN;

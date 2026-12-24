@@ -72,15 +72,21 @@ def check_secrets(root: Path, r: Report):
         if (cand / "secret_scan.py").is_file():
             sys.path.insert(0, str(cand))
             import secret_scan  # noqa: E402
-            found = secret_scan.scan(root, history=True)
+            status: dict = {}
+            found = secret_scan.scan(root, history=True, status=status)
             local = [f for f in found if f.get("local_only")]
             found = [f for f in found if not f.get("local_only")]
             note = f" ({len(local)} more in git-ignored local files, not leaked)" if local else ""
+            hist = ("git history scanned" if status.get("scanned") and not status.get("shallow")
+                    else "SHALLOW clone: older history not scanned (CI: fetch-depth: 0)" if status.get("shallow")
+                    else f"git history NOT scanned: {status.get('reason')}")
             if found:
                 where = sorted({f["file"] + (" (history)" if f["where"] == "history" else "") for f in found})
                 r.add("secrets", "FAIL", f"{len(found)} leaked secret(s): {', '.join(where[:8])}; rotate them (secret-scan-and-rotate){note}")
+            elif status.get("scanned") and not status.get("shallow") or status.get("not_git"):
+                r.add("secrets", "PASS", f"no secrets in files; {hist if not status.get('not_git') else 'not a git repo'}" + note)
             else:
-                r.add("secrets", "PASS", "no secrets in files or git history" + note)
+                r.add("secrets", "WARN", f"no secrets in files, but {hist}" + note)
             return
     r.add("secrets", "SKIP", "secret-scan-and-rotate skill not installed next to this one")
 
@@ -148,9 +154,14 @@ PATTERNS = [
 ]
 
 
+PUBLIC_SERVICE_ROLE = re.compile(r"\b(VITE_|NEXT_PUBLIC_|REACT_APP_|PUBLIC_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_)\w*SERVICE_ROLE", re.I)
+
+
 def check_patterns(texts, r: Report):
     for cid, sev, rx, path_rx, msg in PATTERNS:
         hits = grep(texts, rx, path_rx)
+        if cid == "service-role-in-frontend":   # a public env prefix ships the value to browsers from any folder
+            hits = sorted(set(hits) | set(grep(texts, PUBLIC_SERVICE_ROLE)))
         r.add(cid, sev if hits else "PASS", f"{msg}: {', '.join(hits[:6])}" if hits else "none found")
 
 

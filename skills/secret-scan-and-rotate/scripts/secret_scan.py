@@ -3,7 +3,9 @@
 
     python secret_scan.py <project-dir> [--json out.json] [--no-history]
 
-Exit 0 = clean, 1 = findings, 2 = usage error. Standard library only.
+Exit 0 = clean, 1 = findings, 2 = usage error, 3 = files clean but git history could not be scanned
+(git missing, unsafe-ownership refusal) or was only partly available (shallow clone).
+In CI, check out the full history first (GitHub Actions: `fetch-depth: 0`). Standard library only.
 A finding in history but not in the current files is still live until the key is rotated:
 deleting the line does not un-leak it.
 
@@ -12,6 +14,7 @@ To accept a line on purpose (a documented test key), put `secret-scan: allow` on
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import math
 import os
@@ -30,7 +33,8 @@ RULES = [
     ("google-api-key", re.compile(r"\b(AIza[0-9A-Za-z_\-]{35})\b")),
     ("openai-key", re.compile(r"\b(sk-(?!ant-)(?:proj-)?[A-Za-z0-9_\-]{32,})\b")),
     ("anthropic-key", re.compile(r"\b(sk-ant-[A-Za-z0-9_\-]{32,})\b")),
-    ("supabase-service-jwt", re.compile(r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,})\b")),
+    ("jwt", re.compile(r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,})\b")),
+    ("supabase-secret-key", re.compile(r"\b(sb_secret_[A-Za-z0-9_\-]{20,})\b")),
     ("private-key", re.compile(r"(-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----)")),
     ("url-with-password", re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s:/@]+:([^\s:/@]{6,})@[^\s/]+")),
 ]
@@ -40,6 +44,7 @@ ASSIGN = re.compile(
 PLACEHOLDER = re.compile(r"(?i)(x{4,}|your[_\-]|example|changeme|placeholder|dummy|sample|\$\{|<[a-z_]+>|redacted|\*{3,}|0{8,})")
 CODE_LIKE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$|^[A-Za-z_]+$")  # a.b.c expressions, plain words
 ALLOW = "secret-scan: allow"
+ALLOWED_VALUES: set[str] = set()   # filled while scanning files; cleared per scan()
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next"}
 SENSITIVE_FILES = re.compile(r"(?i)(^|/)(\.env(\.[\w-]+)?|id_rsa|id_ed25519|.*\.pem|.*\.p12|.*\.pfx|credentials(\.json)?|\.npmrc|\.pypirc)$")
 SAFE_ENV = re.compile(r"(?i)\.env\.(example|sample|template|dist)$")
@@ -55,7 +60,16 @@ def entropy(s: str) -> float:
 # helps the user find the key and gives nothing away. Everything else is fully masked.
 PREFIX_RULES = {"aws-access-key-id", "github-token", "github-fine-grained-token", "gitlab-token",
                 "slack-token", "stripe-live-key", "google-api-key", "openai-key", "anthropic-key",
-                "supabase-service-jwt", "private-key"}
+                "supabase-service-role-jwt", "supabase-secret-key", "jwt", "private-key"}
+
+
+def jwt_role(token: str) -> str | None:
+    try:
+        part = token.split(".")[1]
+        payload = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return payload.get("role") if isinstance(payload, dict) else None
+    except Exception:   # noqa: BLE001 - not a decodable JWT: treat as generic
+        return None
 
 
 def mask(value: str, rule: str = "") -> str:
@@ -64,8 +78,8 @@ def mask(value: str, rule: str = "") -> str:
     return "*" * 8 + f" (len {len(value)})"
 
 
-def scan_line(line: str):
-    if ALLOW in line:
+def scan_line(line: str, honor_allow: bool = True):
+    if honor_allow and ALLOW in line:
         return
     seen = set()
     for rule, rx in RULES:
@@ -74,6 +88,12 @@ def scan_line(line: str):
             if v in seen or (rule != "private-key" and PLACEHOLDER.search(v)):
                 continue
             seen.add(v)
+            if rule == "jwt":
+                role = jwt_role(v)
+                if role == "anon":        # Supabase anon key: public by design, safe in frontend code
+                    continue
+                if role == "service_role":
+                    rule = "supabase-service-role-jwt"
             yield rule, v
     for m in ASSIGN.finditer(line):
         v = m.group(1)
@@ -127,6 +147,10 @@ def scan_tree(root: Path):
             if b"\0" in data[:4096]:
                 continue
             for i, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+                if ALLOW in line:   # remember allowed values so their history copies are allowed too
+                    for _rule, v in scan_line(line, honor_allow=False):
+                        ALLOWED_VALUES.add(v)
+                    continue
                 for rule, v in scan_line(line):
                     yield {"rule": rule, "where": "files", "file": rel, "line": i, "value": v}
 
@@ -139,17 +163,23 @@ def unquote_git_path(name: str) -> str:
     return raw.encode("latin-1", "replace").decode("utf-8", "replace")
 
 
-def scan_history(root: Path):
+def scan_history(root: Path, status: dict):
     try:   # history of this folder only, so a package inside a monorepo works too
-        out = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "log", "--all", "-p",
-                              "--no-color", "-U0", "--format=@@COMMIT %H", "--", "."], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
+        proc = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "log", "--all", "-p",
+                               "--no-color", "-U0", "--format=@@COMMIT %H", "--", "."], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+    except OSError as e:
+        status.update(scanned=False, reason=f"git could not run: {e}")
         return
+    if proc.returncode != 0:
+        status.update(scanned=False, reason=(proc.stderr.strip().splitlines() or ["git log failed"])[0][:200])
+        return
+    status.update(scanned=True, commits=0)
     commit, file = "", ""
-    for line in out.splitlines():
+    for line in proc.stdout.splitlines():
         if line.startswith("@@COMMIT "):
             commit = line.split()[1][:10]
+            status["commits"] += 1
         elif line.startswith("+++ "):
             name = line[4:].strip()
             name = unquote_git_path(name)
@@ -161,17 +191,41 @@ def scan_history(root: Path):
                 yield {"rule": rule, "where": "history", "file": file, "commit": commit, "value": v}
 
 
-def scan(root: Path, history: bool = True) -> list[dict]:
+def history_notes(root: Path, status: dict) -> None:
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True).stdout.strip()
+    if git("rev-parse", "--is-shallow-repository") == "true":
+        status["shallow"] = True
+    subs = [l for l in git("submodule", "status").splitlines() if l.strip()]
+    if subs:
+        status["submodules"] = len(subs)
+
+
+def scan(root: Path, history: bool = True, status: dict | None = None) -> list[dict]:
+    """status (optional dict) receives: scanned, reason, commits, shallow, submodules."""
+    status = {} if status is None else status
+    ALLOWED_VALUES.clear()
     findings = list(scan_tree(root))
     local_only = ignored_untracked(root)
     for f in findings:
         f["local_only"] = f["file"] in local_only
     current = {f["value"] for f in findings if f["value"] and not f["local_only"]}
     current_files = {f["file"] for f in findings if f["rule"] == "sensitive-file" and not f["local_only"]}
-    if history and git_top(root):
+    if not history:
+        status.update(scanned=False, reason="--no-history")
+    elif not git_top(root):
+        status.update(scanned=False, reason="not a git repository (or git refused it)")
+        status["not_git"] = not (root / ".git").exists()
+    elif (root / ".git").exists() and git_top(root).resolve() != root.resolve():
+        # this folder has its own .git, but git could not read it and fell back to a parent repository
+        status.update(scanned=False, reason="this folder's own .git could not be read; git fell back to a parent repository")
+    else:
+        history_notes(root, status)
         seen = set()
-        for f in scan_history(root):
+        for f in scan_history(root, status):
             key = f["value"] or ("file", f["file"])
+            if f["value"] and f["value"] in ALLOWED_VALUES:
+                continue
             if key in seen:
                 continue
             seen.add(key)
@@ -198,7 +252,8 @@ def main(argv=None) -> int:
     if not a.root.is_dir():
         print(f"not a folder: {a.root}", file=sys.stderr)
         return 2
-    findings = scan(a.root.resolve(), history=not a.no_history)
+    status: dict = {}
+    findings = scan(a.root.resolve(), history=not a.no_history, status=status)
     real = [f for f in findings if not f.get("local_only")]
     local = [f for f in findings if f.get("local_only")]
     for f in real:
@@ -208,10 +263,24 @@ def main(argv=None) -> int:
     if local:
         print(f"info: {len(local)} secret(s) in git-ignored, untracked local files "
               f"({', '.join(sorted({f['file'] for f in local})[:5])}); fine if they never leave this machine")
-    print(f"{len(real)} finding(s)" if real else "clean: no leaked secrets found")
+    complete = status.get("scanned") and not status.get("shallow")
+    if status.get("scanned"):
+        print(f"history: {status['commits']} commit(s) scanned"
+              + (" -- SHALLOW clone, older commits missing (CI: fetch-depth: 0)" if status.get("shallow") else ""))
+    elif not a.no_history and not status.get("not_git"):
+        print(f"history NOT scanned: {status.get('reason')}")
+    if status.get("submodules"):
+        print(f"note: {status['submodules']} submodule(s) have their own history; scan each one separately")
+    if real:
+        print(f"{len(real)} finding(s)")
+    else:
+        print("clean: no leaked secrets found" if complete or a.no_history or status.get("not_git")
+              else "files clean, but history was not fully scanned (see above)")
     if a.json:
-        a.json.write_text(json.dumps(findings, indent=2), encoding="utf-8")
-    return 1 if real else 0
+        a.json.write_text(json.dumps({"findings": findings, "history": status}, indent=2), encoding="utf-8")
+    if real:
+        return 1
+    return 0 if complete or a.no_history or status.get("not_git") else 3
 
 if __name__ == "__main__":
     sys.exit(main())
