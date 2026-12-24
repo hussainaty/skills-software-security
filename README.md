@@ -8,13 +8,27 @@ Planned skills:
 
 | Skill | Status | What it does |
 |---|---|---|
-| `secret-scan-and-rotate` | building | Finds keys in files and git history (values masked) and gives the steps to replace a leaked key without breaking the app |
-| `secure-baseline` | building | Checklist audit: secrets, dependencies, sign-in and sessions, security headers, database and storage access, backups, admin accounts |
+| `secret-scan-and-rotate` | done | Finds keys in files and git history (values masked) and gives the steps to replace a leaked key without breaking the app |
+| `secure-baseline` | done | Checklist audit: secrets, dependencies, sign-in and sessions, security headers, database and storage access, backups, admin accounts |
 | `dependency-risk` | planned | Known vulnerabilities, look-alike package names, abandoned packages (`npm audit`, `pip-audit`, OSV) |
 | `agent-and-mcp-safety` | planned | Prompt injection, over-broad tools and token leaks in AI agents and MCP servers |
 | `threat-model-lite` | planned | One-page threat model: what to protect, from whom, and which check covers it |
 | `static-analysis-triage` | trial first | Semgrep/CodeQL findings filtered by AI, kept only when they repeat across runs |
 
-Skills are added here only when one is written and tested; this repo stays a scope note until then.
+## Measured (2026-12-24)
+
+| Skill | Unit tests | Real projects | Lift with `skill-eval` (haiku, 3 runs per arm) |
+|---|---|---|---|
+| `secret-scan-and-rotate` | 8 pass: 4 key formats, history-only key, masking, clean project, allow comment | Skills repo, full history: 0 findings, about 10 s | Not measured yet. The case that needs a shell (`leak-in-history`) can't run on Windows, where `plugin eval` refuses unsandboxed shells; it needs Linux or macOS. The advice-only case was too easy (1.00 with and without) and was dropped |
+| `secure-baseline` | 7 pass: 14 planted problems found by id, clean project passes, no false alarms on test files, headers against a local server | Two real projects: 0 FAIL, 2 WARN each, after fixing 2 false alarms the first real run found | No lift on a read-only launch review: 1.00 with and without. In a small repo the model finds these 5 problems unaided. The case stays as a no-harm guard |
+
+What the skills add, even without measured lift: the same answer on every run, a CI or pre-commit check that needs no model, git history, and live headers.
+
+## Check
+
+```
+python tools/validate_skills.py
+python tools/skill_pack.py verify
+```
 
 Further reading: [Trail of Bits skills](https://github.com/trailofbits/skills) (CC BY-SA 4.0), [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/), [OSV](https://osv.dev/).

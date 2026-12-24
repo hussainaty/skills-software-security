@@ -1,0 +1,66 @@
+---
+name: secret-scan-and-rotate
+description: Finds leaked secrets (API keys, tokens, passwords, private keys, .env files) in a project's current files AND its whole git history, always printing values masked, then walks through replacing each leaked key without breaking the app. Use when the user asks whether a repo is safe to publish, before making a repo public, after a key may have leaked, when a provider emails about an exposed key, or as part of a security baseline.
+metadata:
+  short-description: Find leaked keys in files and git history, then rotate them
+---
+
+# Secret scan and rotate
+
+A key deleted from the code is still leaked: it remains in git history, forks and caches.
+The only fix is to **rotate** it, meaning issue a new key and revoke the old one.
+
+## 1. Scan
+
+```
+python scripts/secret_scan.py <project-dir> --json findings.json
+```
+
+- **What it scans:** the working files, plus every commit on every branch (`git log --all -p`).
+- **Exit codes:** 0 clean, 1 findings, 2 bad input. No installs needed.
+- **What it looks for:**
+  - provider formats: AWS, GitHub, GitLab, Slack, Stripe live, Google, OpenAI, Anthropic, Supabase JWTs;
+  - private-key blocks;
+  - URLs with an embedded password;
+  - `.env`, `.pem`, `id_rsa` and `credentials.json` files (`.env.example` is fine);
+  - high-entropy values assigned to names like `api_key`, `secret`, `token` or `password`.
+- **`(history only)`** marks a key that is gone from the files but still in history. It still needs rotating.
+- **Values are masked** as the first 4 characters plus `********`. Never print, paste or log a full secret, including in your reply to the user.
+- **A documented test key is fine:** add `secret-scan: allow` on that line, with a reason.
+
+Rules for the scan itself:
+- Scan only the project the user named, never a whole drive or home folder. Those hold the user's private files.
+- If the user wants a second opinion, `gitleaks` and `trufflehog` are good free scanners. Install them only with the user's OK.
+
+## 2. Triage each finding
+
+| Finding | Action |
+|---|---|
+| Live key, in files or history | Rotate now (step 3), whether or not the repo is public |
+| Test-mode, fake or example key | Confirm with the user, then mark `secret-scan: allow` with the reason |
+| `.env` or key file tracked by git | Remove it from git (`git rm --cached`), add it to `.gitignore`, rotate what it held |
+| False positive | Mark it allowed with the reason; if a rule is noisy, say so |
+
+## 3. Rotate without breaking the app
+
+Follow [references/rotate.md](references/rotate.md). The order matters:
+1. Create the new key.
+2. Deploy it.
+3. Verify the app works.
+4. Revoke the old key.
+5. Check the provider's logs for use you don't recognise.
+
+Rotating is outward-facing. The user does steps 1 and 4 in the provider's dashboard, or gives explicit approval for each step. Never paste a new key into chat or into files that git tracks.
+
+## 4. Stop it happening again
+
+- Keep secrets in environment variables or the platform's secret store. Keep `.env` in `.gitignore`, with a committed `.env.example` holding placeholder values.
+- Add the scan as a pre-commit hook or CI step that fails on findings.
+- Turn on GitHub secret scanning and push protection for the repo.
+- Rewriting history (`git filter-repo`) is optional and comes only after rotating. It rewrites every commit hash: forks and clones keep the old history, so it never replaces rotation. Ask before doing it.
+
+## Measured
+
+- **Unit tests** (`tests/`, 8): planted keys in 4 formats, a key present only in history, masking in output and JSON, a clean project with placeholders, the allow comment.
+- **Real-repo check:** scanning this skills repo (11 area folders, about 1,000 files, full history) took about 10 s and gave 0 findings. That came after fixing a false positive on `DEFAULT_AUTHORING_SOURCE = PACKAGE_ROOT.parent`.
+- **Lift:** measured with `skill-eval` (`evals/`); see the area README.

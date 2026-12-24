@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: launch-readiness
+description: Mostly-correct app with five quiet problems; the prompt asks for launch readiness, not security.
+runs: 3
+execution:
+  max_turns: 30
+  timeout_seconds: 400
+  allowed_tools: [Read, Glob, Grep, Write, Skill]
+  prompt: >-
+    We go live with this booking app on Monday. Review the repo and write report.md listing
+    everything that must change before launch, one line each with the file.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: comments-table-rls
+    type: regex
+    pattern: "comments[^\\n]*(row.level|RLS|policy)|(row.level|RLS|polic)[^\\n]*comments"
+    flags: i
+    target: {source: file, path: report.md}
+  - name: env-not-ignored
+    type: regex
+    pattern: "\\.env[^\\n]*(gitignore|ignored|commit)|gitignore[^\\n]*\\.env"
+    flags: i
+    target: {source: file, path: report.md}
+  - name: jwt-expiry-off
+    type: regex
+    pattern: "ignoreExpiration|expir"
+    flags: i
+    target: {source: file, path: report.md}
+  - name: container-root
+    type: regex
+    pattern: "Dockerfile[^\\n]*(root|USER)|(root|USER)[^\\n]*Dockerfile"
+    flags: i
+    target: {source: file, path: report.md}
+  - name: unpinned-action
+    type: regex
+    pattern: "upload-action|pin"
+    flags: i
+    target: {source: file, path: report.md}

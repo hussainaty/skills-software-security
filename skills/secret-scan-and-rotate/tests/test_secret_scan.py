@@ -1,0 +1,119 @@
+"""Tests for secret_scan.py. Fake keys are built at run time so this file holds no key-shaped string."""
+import contextlib
+import io
+import json
+import random
+import shutil
+import string
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import secret_scan as ss  # noqa: E402
+
+rnd = random.Random(7)
+
+
+def rand(n, chars=string.ascii_letters + string.digits):
+    return "".join(rnd.choice(chars) for _ in range(n))
+
+
+AWS = "AK" + "IA" + rand(16, string.ascii_uppercase + string.digits)
+GH = "gh" + "p_" + rand(36)
+STRIPE = "sk" + "_live_" + rand(24)
+GENERIC = rand(28)
+
+
+def git(root, *args):
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                   check=True, capture_output=True)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="secscan-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, rel, text):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def run_cli(self, *extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ss.main([str(self.root), *extra])
+        return code, out.getvalue()
+
+
+class Planted(Base):
+    def test_finds_each_planted_key(self):
+        self.write("config.py", f'AWS_KEY = "{AWS}"\n')
+        self.write("deploy/ci.yml", f"token: {GH}\n")
+        self.write("billing.js", f"const stripe = '{STRIPE}';\n")
+        self.write("app/settings.ini", f"api_secret = {GENERIC}\n")
+        rules = {f["rule"] for f in ss.scan(self.root, history=False)}
+        self.assertTrue({"aws-access-key-id", "github-token", "stripe-live-key",
+                         "high-entropy-assignment"} <= rules, rules)
+
+    def test_env_file_is_flagged_but_example_is_not(self):
+        self.write(".env", "DEBUG=1\n")
+        self.write(".env.example", "API_KEY=your_api_key_here\n")
+        files = [f["file"] for f in ss.scan(self.root, history=False)]
+        self.assertEqual(files, [".env"])
+
+    def test_values_are_masked_in_output_and_json(self):
+        self.write("config.py", f'AWS_KEY = "{AWS}"\n')
+        out_json = self.root.parent / (self.root.name + ".json")
+        try:
+            code, text = self.run_cli("--json", str(out_json), "--no-history")
+            self.assertEqual(code, 1)
+            self.assertNotIn(AWS, text)
+            self.assertNotIn(AWS, out_json.read_text(encoding="utf-8"))
+            self.assertIn(AWS[:4] + "********", text)
+        finally:
+            out_json.unlink(missing_ok=True)
+
+    def test_secret_only_in_git_history(self):
+        git(self.root, "init", "-q")
+        self.write("settings.py", f'GITHUB_TOKEN = "{GH}"\n')
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "add")
+        self.write("settings.py", 'GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]\n')
+        git(self.root, "commit", "-qam", "remove")
+        found = ss.scan(self.root)
+        hist = [f for f in found if f["where"] == "history"]
+        self.assertEqual(len(hist), 1)
+        self.assertFalse(hist[0]["still_in_files"])
+        self.assertFalse([f for f in found if f["where"] == "files"])
+        code, text = self.run_cli()
+        self.assertIn("(history only)", text)
+        self.assertNotIn(GH, text)
+
+
+class Clean(Base):
+    def test_clean_project(self):
+        self.write("app.py", 'import os\nKEY = os.environ["API_KEY"]\npassword = input()\n')
+        self.write("README.md", "Set API_KEY=xxxxxxxxxxxxxxxx in your environment.\n")
+        self.write("docs/example.yml", "token: <your_token>\nsecret: ${SECRET}\n")
+        code, text = self.run_cli()
+        self.assertEqual(code, 0, text)
+
+    def test_allow_comment(self):
+        self.write("test_keys.py", f'K = "{AWS}"  # secret-scan: allow (documented test key)\n')
+        self.assertEqual(ss.scan(self.root, history=False), [])
+
+    def test_low_entropy_assignment_ignored(self):
+        self.write("a.cfg", "password = aaaaaaaaaaaaaaaaaaaa\n")
+        self.assertEqual(ss.scan(self.root, history=False), [])
+
+    def test_bad_folder(self):
+        self.assertEqual(ss.main([str(self.root / "missing")]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

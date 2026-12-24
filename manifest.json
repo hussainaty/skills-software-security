@@ -1,0 +1,16 @@
+{
+  "format": "agentskills.io",
+  "version": 1,
+  "skills": [
+    {
+      "name": "secret-scan-and-rotate",
+      "description": "Finds leaked secrets (API keys, tokens, passwords, private keys, .env files) in a project's current files AND its whole git history, always printing values masked, then walks through replacing each leaked key without breaking the app. Use when the user asks whether a repo is safe to publish, before making a repo public, after a key may have leaked, when a provider emails about an exposed key, or as part of a security baseline.",
+      "tree_sha256": "00c851a43e934eaffc9c4722d8c0d8e7e46e4013e755a9c560718b2514cf0b1d"
+    },
+    {
+      "name": "secure-baseline",
+      "description": "Runs a security baseline on a small web or app project and reports each check as PASS, FAIL, WARN or SKIP with an id - leaked secrets in files and git history, .env handling, lockfiles, debug mode, Supabase service_role keys in frontend code, tables without row-level security, open Firebase rules, CORS with credentials, disabled JWT or TLS checks, SQL built from strings, root containers, unsafe GitHub Actions, and (with a URL) the live site's security headers and cookies. Use before launching or publishing, when the user asks \"is my app secure\", \"are we too small to be hacked\", or for a periodic check of a small project.",
+      "tree_sha256": "ed76eb6cb9a9240566fa455997d4ce4e4fd7740347ba69804a4436d14e6c41ea"
+    }
+  ]
+}
