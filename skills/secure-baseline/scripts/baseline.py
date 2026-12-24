@@ -24,6 +24,7 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "bu
 CODE_EXT = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".rb", ".php", ".go",
             ".java", ".cs", ".sql", ".rules", ".json", ".yml", ".yaml", ".toml", ".env", ".html"}
 TEST_PATHS = re.compile(r"(^|/)(tests?|__tests__|spec|fixtures?|testdata|examples?)/|(^|/)(test_[^/]*|[^/]*_test\.\w+|[^/]*\.(test|spec)\.\w+)$", re.I)
+SERVER_PATHS = re.compile(r"(^|/)(api|server|functions|supabase/functions|backend|actions)/|\.server\.\w+$|(^|/)(route|middleware)\.(t|j)sx?$", re.I)
 FRONTEND_DIRS = re.compile(r"(^|/)(src|app|pages|components|public|static|frontend|client|web)/")
 
 
@@ -44,7 +45,7 @@ def files(root: Path):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for fn in fns:
             p = Path(dirpath, fn)
-            if p.suffix.lower() in CODE_EXT or fn in {"Dockerfile", ".gitignore"} or fn.startswith(".env"):
+            if p.suffix.lower() in CODE_EXT and not fn.startswith(".env") or fn in {"Dockerfile", ".gitignore"}:
                 try:
                     if p.stat().st_size < 1_000_000:
                         yield p.relative_to(root).as_posix(), p.read_text(encoding="utf-8", errors="replace")
@@ -57,7 +58,7 @@ def grep(texts, rx, path_rx=None):
     for rel, text in texts:
         if TEST_PATHS.search(rel):          # planted examples in tests are not findings
             continue
-        if path_rx and not path_rx.search(rel):
+        if path_rx and (not path_rx.search(rel) or SERVER_PATHS.search(rel)):
             continue
         for i, line in enumerate(text.splitlines(), 1):
             if rx.search(line):
@@ -72,27 +73,43 @@ def check_secrets(root: Path, r: Report):
             sys.path.insert(0, str(cand))
             import secret_scan  # noqa: E402
             found = secret_scan.scan(root, history=True)
+            local = [f for f in found if f.get("local_only")]
+            found = [f for f in found if not f.get("local_only")]
+            note = f" ({len(local)} more in git-ignored local files, not leaked)" if local else ""
             if found:
                 where = sorted({f["file"] + (" (history)" if f["where"] == "history" else "") for f in found})
-                r.add("secrets", "FAIL", f"{len(found)} leaked secret(s): {', '.join(where[:8])}; rotate them (secret-scan-and-rotate)")
+                r.add("secrets", "FAIL", f"{len(found)} leaked secret(s): {', '.join(where[:8])}; rotate them (secret-scan-and-rotate){note}")
             else:
-                r.add("secrets", "PASS", "no secrets in files or git history")
+                r.add("secrets", "PASS", "no secrets in files or git history" + note)
             return
     r.add("secrets", "SKIP", "secret-scan-and-rotate skill not installed next to this one")
 
 
+def in_git(root: Path) -> bool:
+    try:
+        return subprocess.run(["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+                              capture_output=True, text=True).stdout.strip() == "true"
+    except OSError:
+        return False
+
+
+def git_ignores(root: Path, rel: str) -> bool:
+    """Ask git itself, so every .gitignore form (**/.env, .env*, nested files) is understood."""
+    return subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--no-index", rel],
+                          capture_output=True).returncode == 0
+
+
 def check_gitignore(root: Path, r: Report):
-    gi = root / ".gitignore"
-    text = gi.read_text(encoding="utf-8", errors="replace") if gi.is_file() else ""
-    if not (root / ".git").exists():
+    if not in_git(root):
         r.add("gitignore-env", "SKIP", "not a git repository")
         return
-    if re.search(r"(?m)^\s*/?\.env(\*|\.\*|\b)", text):
+    if git_ignores(root, ".env"):
         r.add("gitignore-env", "PASS", ".env is ignored")
         return
     env_files = [p.relative_to(root).as_posix() for p in root.rglob(".env*")
                  if p.is_file() and not set(p.relative_to(root).parts) & SKIP_DIRS
-                 and not re.search(r"\.(example|sample|template|dist)$", p.name)]
+                 and not re.search(r"\.(example|sample|template|dist)$", p.name)
+                 and not git_ignores(root, p.relative_to(root).as_posix())]
     if env_files:
         r.add("gitignore-env", "FAIL", f".env file(s) not ignored, one `git add -A` from being committed: {', '.join(env_files[:5])}")
     else:
@@ -138,12 +155,17 @@ def check_patterns(texts, r: Report):
 
 
 def check_rls(texts, r: Report):
-    sql = [(rel, t) for rel, t in texts if rel.endswith(".sql")]
-    if not sql:
-        r.add("supabase-rls", "SKIP", "no SQL migrations")
+    uses_supabase = any(rel.startswith("supabase/") or (rel.endswith("package.json") and "@supabase/" in t)
+                        or (rel.endswith(".toml") and "[supabase" in t.lower()) for rel, t in texts)
+    sql = [(rel, t) for rel, t in texts if rel.endswith(".sql") and not TEST_PATHS.search(rel)]
+    if not uses_supabase or not sql:
+        r.add("supabase-rls", "SKIP", "not a Supabase project" if not uses_supabase else "no SQL migrations")
         return
-    created = {m.group(1).split(".")[-1].strip('"').lower() for _, t in sql
-               for m in re.finditer(r"(?i)create\s+table\s+(?:if\s+not\s+exists\s+)?([\w.\"]+)", t)}
+    def exposed(name):   # only the API-exposed schema matters: public, or no schema given
+        parts = name.replace('"', "").lower().split(".")
+        return parts[-1] if len(parts) == 1 or parts[0] == "public" else None
+    created = {exposed(m.group(1)) for _, t in sql
+               for m in re.finditer(r"(?i)create\s+table\s+(?:if\s+not\s+exists\s+)?([\w.\"]+)", t)} - {None}
     enabled = {m.group(1).split(".")[-1].strip('"').lower() for _, t in sql
                for m in re.finditer(r"(?i)alter\s+table\s+(?:only\s+)?([\w.\"]+)\s+enable\s+row\s+level\s+security", t)}
     missing = sorted(created - enabled)
@@ -156,8 +178,12 @@ def check_docker(root: Path, r: Report):
     if not dfs:
         r.add("docker-user", "SKIP", "no Dockerfile")
         return
+    def runs_as_root(text):
+        last = re.split(r"(?mi)^\s*FROM\s", text)[-1]          # only the final stage ships
+        users = re.findall(r"(?mi)^\s*USER\s+(\S+)", last)
+        return not users or re.fullmatch(r"(root|0)(:\S*)?", users[-1], re.I) is not None
     root_run = [p.relative_to(root).as_posix() for p in dfs
-                if not re.search(r"(?mi)^\s*USER\s+(?!root\b)\S+", p.read_text(encoding="utf-8", errors="replace"))]
+                if runs_as_root(p.read_text(encoding="utf-8", errors="replace"))]
     r.add("docker-user", "WARN" if root_run else "PASS",
           f"container runs as root: {', '.join(root_run)}" if root_run else "containers set a non-root USER")
 

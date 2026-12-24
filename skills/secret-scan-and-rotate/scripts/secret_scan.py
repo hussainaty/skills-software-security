@@ -28,14 +28,14 @@ RULES = [
     ("slack-token", re.compile(r"\b(xox[abprs]-[A-Za-z0-9-]{10,})\b")),
     ("stripe-live-key", re.compile(r"\b((?:sk|rk)_live_[A-Za-z0-9]{20,})\b")),
     ("google-api-key", re.compile(r"\b(AIza[0-9A-Za-z_\-]{35})\b")),
-    ("openai-key", re.compile(r"\b(sk-(?:proj-)?[A-Za-z0-9_\-]{32,})\b")),
+    ("openai-key", re.compile(r"\b(sk-(?!ant-)(?:proj-)?[A-Za-z0-9_\-]{32,})\b")),
     ("anthropic-key", re.compile(r"\b(sk-ant-[A-Za-z0-9_\-]{32,})\b")),
     ("supabase-service-jwt", re.compile(r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,})\b")),
     ("private-key", re.compile(r"(-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----)")),
     ("url-with-password", re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s:/@]+:([^\s:/@]{6,})@[^\s/]+")),
 ]
 ASSIGN = re.compile(
-    r"""(?i)\b[\w.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|pwd|access[_\-]?key|auth(?!or))[\w.\-]*"""
+    r"""(?i)\b[\w.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|pwd|access[_\-]?key|auth(?!or))[\w.\-]*["']?"""
     r"""\s*[:=]\s*["']?([A-Za-z0-9_\-/+=.]{16,})["']?""")
 PLACEHOLDER = re.compile(r"(?i)(x{4,}|your[_\-]|example|changeme|placeholder|dummy|sample|\$\{|<[a-z_]+>|redacted|\*{3,}|0{8,})")
 CODE_LIKE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$|^[A-Za-z_]+$")  # a.b.c expressions, plain words
@@ -51,8 +51,17 @@ def entropy(s: str) -> float:
     return -sum(n / len(s) * math.log2(n / len(s)) for n in counts.values())
 
 
-def mask(value: str) -> str:
-    return value[:4] + "*" * 8 + f" (len {len(value)})" if len(value) > 8 else "*" * 8
+# Rules whose first characters are a public format marker; for these a 4-character prefix
+# helps the user find the key and gives nothing away. Everything else is fully masked.
+PREFIX_RULES = {"aws-access-key-id", "github-token", "github-fine-grained-token", "gitlab-token",
+                "slack-token", "stripe-live-key", "google-api-key", "openai-key", "anthropic-key",
+                "supabase-service-jwt", "private-key"}
+
+
+def mask(value: str, rule: str = "") -> str:
+    if rule in PREFIX_RULES and len(value) >= 20:
+        return value[:4] + "*" * 8 + f" (len {len(value)})"
+    return "*" * 8 + f" (len {len(value)})"
 
 
 def scan_line(line: str):
@@ -62,7 +71,7 @@ def scan_line(line: str):
     for rule, rx in RULES:
         for m in rx.finditer(line):
             v = m.group(1)
-            if rule != "private-key" and PLACEHOLDER.search(v):
+            if v in seen or (rule != "private-key" and PLACEHOLDER.search(v)):
                 continue
             seen.add(v)
             yield rule, v
@@ -72,6 +81,33 @@ def scan_line(line: str):
                 or not (re.search(r"\d", v) and re.search(r"[A-Za-z]", v)):
             continue
         yield "high-entropy-assignment", v
+
+
+def git_top(root: Path) -> Path | None:
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+        return Path(out) if out else None
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def ignored_untracked(root: Path) -> set[str]:
+    """Files git ignores and does not track: a secret there never left the machine."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "--others",
+                              "--ignored", "--exclude-standard", "--full-name", "--", "."],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return set()
+    top = git_top(root)
+    prefix = root.resolve().relative_to(top.resolve()).as_posix() if top else ""
+    rels = set()
+    for line in out.splitlines():
+        if prefix and prefix != "." and line.startswith(prefix + "/"):
+            line = line[len(prefix) + 1:]
+        rels.add(line)
+    return rels
 
 
 def scan_tree(root: Path):
@@ -96,9 +132,9 @@ def scan_tree(root: Path):
 
 
 def scan_history(root: Path):
-    try:
-        out = subprocess.run(["git", "-C", str(root), "log", "--all", "-p", "--no-color", "-U0",
-                              "--format=@@COMMIT %H"], capture_output=True, text=True,
+    try:   # history of this folder only, so a package inside a monorepo works too
+        out = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "log", "--all", "-p",
+                              "--no-color", "-U0", "--format=@@COMMIT %H", "--", "."], capture_output=True, text=True,
                              encoding="utf-8", errors="replace", check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return
@@ -107,7 +143,12 @@ def scan_history(root: Path):
         if line.startswith("@@COMMIT "):
             commit = line.split()[1][:10]
         elif line.startswith("+++ "):
-            file = line[6:] if line.startswith("+++ b/") else ""
+            name = line[4:].strip()
+            if name.startswith('"') and name.endswith('"'):
+                name = name[1:-1]
+            file = name[2:] if name.startswith("b/") else ""
+            if file and SENSITIVE_FILES.search(file) and not SAFE_ENV.search(file):
+                yield {"rule": "sensitive-file", "where": "history", "file": file, "commit": commit, "value": ""}
         elif line.startswith("+") and not line.startswith("+++") and file:
             for rule, v in scan_line(line[1:]):
                 yield {"rule": rule, "where": "history", "file": file, "commit": commit, "value": v}
@@ -115,17 +156,22 @@ def scan_history(root: Path):
 
 def scan(root: Path, history: bool = True) -> list[dict]:
     findings = list(scan_tree(root))
-    current = {f["value"] for f in findings if f["value"]}
-    if history and (root / ".git").exists():
+    local_only = ignored_untracked(root)
+    for f in findings:
+        f["local_only"] = f["file"] in local_only
+    current = {f["value"] for f in findings if f["value"] and not f["local_only"]}
+    if history and git_top(root):
         seen = set()
         for f in scan_history(root):
-            if f["value"] in seen:
+            key = f["value"] or ("file", f["file"])
+            if key in seen:
                 continue
-            seen.add(f["value"])
+            seen.add(key)
             f["still_in_files"] = f["value"] in current
             findings.append(f)
     for f in findings:          # never keep the raw value past this point
-        f["masked"] = mask(f.pop("value")) if f.get("value") else ""
+        f["masked"] = mask(f.pop("value"), f["rule"]) if f.get("value") else ""
+        f.pop("value", None)
     return findings
 
 
@@ -144,15 +190,19 @@ def main(argv=None) -> int:
         print(f"not a folder: {a.root}", file=sys.stderr)
         return 2
     findings = scan(a.root.resolve(), history=not a.no_history)
-    for f in findings:
+    real = [f for f in findings if not f.get("local_only")]
+    local = [f for f in findings if f.get("local_only")]
+    for f in real:
         where = f"{f['file']}:{f['line']}" if f["where"] == "files" else \
             f"{f['file']} @ {f['commit']}" + ("" if f.get("still_in_files") else " (history only)")
         print(f"{f['rule']:26} {where}  {f['masked']}")
-    print(f"{len(findings)} finding(s)" if findings else "clean: no secrets found")
+    if local:
+        print(f"info: {len(local)} secret(s) in git-ignored, untracked local files "
+              f"({', '.join(sorted({f['file'] for f in local})[:5])}); fine if they never leave this machine")
+    print(f"{len(real)} finding(s)" if real else "clean: no leaked secrets found")
     if a.json:
         a.json.write_text(json.dumps(findings, indent=2), encoding="utf-8")
-    return 1 if findings else 0
-
+    return 1 if real else 0
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -95,6 +95,64 @@ class Planted(Base):
         self.assertNotIn(GH, text)
 
 
+class ReviewFixes(Base):
+    def test_quoted_key_names_in_json(self):
+        self.write("config.json", '{"api_secret": "%s"}\n' % GENERIC)
+        self.assertEqual([f["rule"] for f in ss.scan(self.root, history=False)], ["high-entropy-assignment"])
+
+    def test_anthropic_key_reported_once(self):
+        key = "sk-" + "ant-api03-" + rand(40)
+        self.write("a.env.py", f'ANTHROPIC_API_KEY = "{key}"\n')
+        self.assertEqual([f["rule"] for f in ss.scan(self.root, history=False)], ["anthropic-key"])
+
+    def test_non_ascii_path_in_history(self):
+        git(self.root, "init", "-q")
+        self.write("docs/configuración.py", f'TOKEN = "{GH}"\n')
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "add")
+        (self.root / "docs" / "configuración.py").unlink()
+        git(self.root, "commit", "-qam", "remove")
+        hist = [f for f in ss.scan(self.root) if f["where"] == "history"]
+        self.assertEqual([f["file"] for f in hist], ["docs/configuración.py"])
+
+    def test_subfolder_of_a_repo_scans_its_history(self):
+        git(self.root, "init", "-q")
+        self.write("packages/api/keys.py", f'K = "{AWS}"\n')
+        self.write("packages/web/ok.js", "x = 1\n")
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "add")
+        (self.root / "packages/api/keys.py").write_text("K = None\n", encoding="utf-8")
+        git(self.root, "commit", "-qam", "remove")
+        api = [f for f in ss.scan(self.root / "packages/api") if f["where"] == "history"]
+        web = [f for f in ss.scan(self.root / "packages/web") if f["where"] == "history"]
+        self.assertEqual(len(api), 1)
+        self.assertEqual(web, [])
+
+    def test_gitignored_env_is_info_not_failure(self):
+        git(self.root, "init", "-q")
+        self.write(".gitignore", ".env\n")
+        self.write(".env", f"SESSION_SECRET={GENERIC}\n")
+        found = ss.scan(self.root)
+        self.assertTrue(found and all(f["local_only"] for f in found))
+        code, text = self.run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("info:", text)
+
+    def test_tracked_env_in_history_is_flagged(self):
+        git(self.root, "init", "-q")
+        self.write(".env", "DEBUG=1\n")
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "oops")
+        git(self.root, "rm", "-q", "--cached", ".env"); self.write(".gitignore", ".env\n")
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "untrack")
+        hist = [f for f in ss.scan(self.root) if f["where"] == "history"]
+        self.assertEqual([(f["rule"], f["file"]) for f in hist], [("sensitive-file", ".env")])
+
+    def test_short_password_fully_masked(self):
+        pw = "Hunter2024x"
+        self.write("db.txt", f"postgres://app:{pw}@db/prod\n")
+        f = ss.scan(self.root, history=False)[0]
+        self.assertEqual(f["rule"], "url-with-password")
+        self.assertNotIn("Hunt", f["masked"])
+
+
 class Clean(Base):
     def test_clean_project(self):
         self.write("app.py", 'import os\nKEY = os.environ["API_KEY"]\npassword = input()\n')

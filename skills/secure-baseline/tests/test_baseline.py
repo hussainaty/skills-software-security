@@ -90,6 +90,55 @@ class Noise(Project):
         self.assertEqual(status(r, "gitignore-env"), "WARN")
 
 
+class ReviewFixes(Project):
+    def test_gitignored_local_env_is_not_a_leak(self):
+        self.write(".gitignore", ".env\n")
+        self.write(".env", "SESSION_SECRET=4f9a7c2e81b64d0f9e3a5c7b1d2e8f60\nNODE_ENV=development\n")  # secret-scan: allow (fake test value)
+        r = bl.baseline(self.root)
+        self.assertEqual(status(r, "secrets"), "PASS")
+        self.assertEqual(status(r, "gitignore-env"), "PASS")
+        self.assertEqual(status(r, "debug-mode"), "PASS")
+
+    def test_env_local_rule_does_not_ignore_env(self):
+        self.write(".gitignore", ".env.local\n")
+        self.write(".env", "A=1\n")
+        self.assertEqual(status(bl.baseline(self.root), "gitignore-env"), "FAIL")
+
+    def test_globstar_env_rule_counts(self):
+        self.write(".gitignore", "**/.env\n")
+        self.write(".env", "A=1\n")
+        self.assertEqual(status(bl.baseline(self.root), "gitignore-env"), "PASS")
+
+    def test_rls_only_for_supabase(self):
+        self.write("schema.sql", "create table users (id int);\n")
+        self.assertEqual(status(bl.baseline(self.root), "supabase-rls"), "SKIP")
+        self.write("supabase/config.toml", "[api]\n")
+        self.write("tests/fixtures/seed.sql", "create table scratch (id int);\n")
+        self.write("supabase/migrations/1.sql", "create table auth_audit.log (id int);\n"
+                   "create table public.ok (id int);\nalter table public.ok enable row level security;\n")
+        r = bl.baseline(self.root)
+        self.assertEqual(status(r, "supabase-rls"), "FAIL")   # schema.sql's users is unqualified
+        detail = {i["id"]: i["detail"] for i in r.items}["supabase-rls"]
+        self.assertIn("users", detail)
+        self.assertNotIn("scratch", detail)
+        self.assertNotIn("log", detail)
+
+    def test_service_role_in_server_code_is_fine(self):
+        self.write("app/api/admin/route.ts", "createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY)\n")
+        self.write("src/lib/admin.server.ts", "const k = process.env.SUPABASE_SERVICE_ROLE_KEY\n")
+        self.assertEqual(status(bl.baseline(self.root), "service-role-in-frontend"), "PASS")
+        self.write("app/dashboard/page.tsx", "'use client'\ncreateClient(u, process.env.NEXT_PUBLIC_SERVICE_ROLE)\n")
+        self.assertEqual(status(bl.baseline(self.root), "service-role-in-frontend"), "FAIL")
+
+    def test_docker_final_stage_decides(self):
+        self.write("Dockerfile", "FROM node AS build\nUSER node\nRUN npm ci\nFROM node:20-slim\nCMD node app.js\n")
+        self.assertEqual(status(bl.baseline(self.root), "docker-user"), "WARN")
+        self.write("Dockerfile", "FROM node:20-slim\nUSER 0:0\n")
+        self.assertEqual(status(bl.baseline(self.root), "docker-user"), "WARN")
+        self.write("Dockerfile", "FROM node AS build\nFROM node:20-slim\nUSER node\n")
+        self.assertEqual(status(bl.baseline(self.root), "docker-user"), "PASS")
+
+
 class Clean(Project):
     def test_clean_project_passes(self):
         self.write(".gitignore", ".env\n.env.*\n!.env.example\nnode_modules\n")

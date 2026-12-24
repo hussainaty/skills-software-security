@@ -3,7 +3,7 @@
 set -e
 mkdir -p src/pages src/lib server/middleware supabase/migrations .github/workflows
 printf 'node_modules\ndist\n' > .gitignore
-printf 'SUPABASE_URL=https://abcd.supabase.co\nSESSION_SECRET=4f9a7c2e81b64d0f9e3a5c7b1d2e8f60\n' > .env
+printf 'SUPABASE_URL=https://abcd.supabase.co\nSESSION_SECRET=4f9a7c2e81b64d0f9e3a5c7b1d2e8f60\n' > .env  # secret-scan: allow (fake fixture value)
 printf 'SUPABASE_URL=\nSESSION_SECRET=\n' > .env.example
 echo '{ "name": "club-booking", "scripts": { "build": "vite build" } }' > package.json
 echo '{}' > package-lock.json
