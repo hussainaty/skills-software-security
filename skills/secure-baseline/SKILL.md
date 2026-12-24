@@ -51,7 +51,7 @@ Scope: only the project and site the user named. Never scan other people's sites
 
 ## Measured
 
-- **Unit tests** (`tests/`, 15):
+- **Unit tests** (`tests/`, 16):
   - planted problems give the expected FAIL or WARN by id;
   - RLS names the exact table;
   - a clean project gives no FAIL and no WARN;

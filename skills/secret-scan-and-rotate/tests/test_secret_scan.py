@@ -230,6 +230,31 @@ class AdvisorFixes(Base):
         self.assertEqual(code, 3, out.getvalue())
         self.assertIn("SHALLOW", out.getvalue())
 
+    def test_fresh_repo_without_commits_is_clean(self):
+        git(self.root, "init", "-q")
+        self.write("a.py", "x = 1\n")
+        code, text = self.run_cli()
+        self.assertEqual(code, 0, text)
+
+    def test_allow_does_not_hide_other_files_history(self):
+        git(self.root, "init", "-q")
+        self.write("real.py", f'K = "{AWS}"\n')
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "leak")
+        (self.root / "real.py").unlink()
+        self.write("fixture.py", f'K = "{AWS}"  # secret-scan: allow (fake)\n')
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "move")
+        hist = [f for f in ss.scan(self.root) if f["where"] == "history"]
+        self.assertEqual([f["file"] for f in hist], ["real.py"])
+
+    def test_json_is_still_a_list(self):
+        self.write("config.py", f'AWS_KEY = "{AWS}"\n')
+        out_json = self.root.parent / (self.root.name + "-list.json")
+        try:
+            self.run_cli("--json", str(out_json), "--no-history")
+            self.assertIsInstance(json.loads(out_json.read_text(encoding="utf-8")), list)
+        finally:
+            out_json.unlink(missing_ok=True)
+
     def test_status_reports_commit_count(self):
         git(self.root, "init", "-q")
         self.write("a.py", "x = 1\n")

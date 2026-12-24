@@ -44,7 +44,7 @@ ASSIGN = re.compile(
 PLACEHOLDER = re.compile(r"(?i)(x{4,}|your[_\-]|example|changeme|placeholder|dummy|sample|\$\{|<[a-z_]+>|redacted|\*{3,}|0{8,})")
 CODE_LIKE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$|^[A-Za-z_]+$")  # a.b.c expressions, plain words
 ALLOW = "secret-scan: allow"
-ALLOWED_VALUES: set[str] = set()   # filled while scanning files; cleared per scan()
+ALLOWED_VALUES: set[tuple[str, str]] = set()   # (file, value) on allowed lines; cleared per scan()
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next"}
 SENSITIVE_FILES = re.compile(r"(?i)(^|/)(\.env(\.[\w-]+)?|id_rsa|id_ed25519|.*\.pem|.*\.p12|.*\.pfx|credentials(\.json)?|\.npmrc|\.pypirc)$")
 SAFE_ENV = re.compile(r"(?i)\.env\.(example|sample|template|dist)$")
@@ -149,7 +149,7 @@ def scan_tree(root: Path):
             for i, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
                 if ALLOW in line:   # remember allowed values so their history copies are allowed too
                     for _rule, v in scan_line(line, honor_allow=False):
-                        ALLOWED_VALUES.add(v)
+                        ALLOWED_VALUES.add((rel, v))
                     continue
                 for rule, v in scan_line(line):
                     yield {"rule": rule, "where": "files", "file": rel, "line": i, "value": v}
@@ -172,6 +172,11 @@ def scan_history(root: Path, status: dict):
         status.update(scanned=False, reason=f"git could not run: {e}")
         return
     if proc.returncode != 0:
+        no_commits = subprocess.run(["git", "-C", str(root), "rev-list", "--all", "-n1"], capture_output=True,
+                                    text=True)
+        if no_commits.returncode == 0 and not no_commits.stdout.strip():   # fresh repo: nothing to scan yet
+            status.update(scanned=True, commits=0)
+            return
         status.update(scanned=False, reason=(proc.stderr.strip().splitlines() or ["git log failed"])[0][:200])
         return
     status.update(scanned=True, commits=0)
@@ -221,10 +226,14 @@ def scan(root: Path, history: bool = True, status: dict | None = None) -> list[d
         status.update(scanned=False, reason="this folder's own .git could not be read; git fell back to a parent repository")
     else:
         history_notes(root, status)
+        top = git_top(root)
+        prefix = root.resolve().relative_to(top.resolve()).as_posix() if top else "."
+        prefix = "" if prefix == "." else prefix + "/"
         seen = set()
         for f in scan_history(root, status):
             key = f["value"] or ("file", f["file"])
-            if f["value"] and f["value"] in ALLOWED_VALUES:
+            local = f["file"][len(prefix):] if prefix and f["file"].startswith(prefix) else f["file"]
+            if f["value"] and (local, f["value"]) in ALLOWED_VALUES:   # same file, same value as an allowed line
                 continue
             if key in seen:
                 continue
@@ -277,7 +286,7 @@ def main(argv=None) -> int:
         print("clean: no leaked secrets found" if complete or a.no_history or status.get("not_git")
               else "files clean, but history was not fully scanned (see above)")
     if a.json:
-        a.json.write_text(json.dumps({"findings": findings, "history": status}, indent=2), encoding="utf-8")
+        a.json.write_text(json.dumps(findings, indent=2), encoding="utf-8")   # a list, as before
     if real:
         return 1
     return 0 if complete or a.no_history or status.get("not_git") else 3

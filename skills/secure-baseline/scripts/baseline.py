@@ -53,12 +53,12 @@ def files(root: Path):
                     pass
 
 
-def grep(texts, rx, path_rx=None):
+def grep(texts, rx, path_rx=None, skip_rx=None):
     hits = []
     for rel, text in texts:
         if TEST_PATHS.search(rel):          # planted examples in tests are not findings
             continue
-        if path_rx and (not path_rx.search(rel) or SERVER_PATHS.search(rel)):
+        if (path_rx and not path_rx.search(rel)) or (skip_rx and skip_rx.search(rel)):
             continue
         for i, line in enumerate(text.splitlines(), 1):
             if rx.search(line):
@@ -154,14 +154,15 @@ PATTERNS = [
 ]
 
 
-PUBLIC_SERVICE_ROLE = re.compile(r"\b(VITE_|NEXT_PUBLIC_|REACT_APP_|PUBLIC_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_)\w*SERVICE_ROLE", re.I)
+PUBLIC_SERVICE_ROLE = re.compile(r"\b(VITE_|NEXT_PUBLIC_|REACT_APP_|PUBLIC_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_)\w*SERVICE_ROLE")
+CODE_ONLY = re.compile(r"\.(js|jsx|ts|tsx|mjs|cjs|vue|svelte|html)$|(^|/)\.env", re.I)   # not docs or config prose
 
 
 def check_patterns(texts, r: Report):
     for cid, sev, rx, path_rx, msg in PATTERNS:
-        hits = grep(texts, rx, path_rx)
+        hits = grep(texts, rx, path_rx, SERVER_PATHS if cid == "service-role-in-frontend" else None)
         if cid == "service-role-in-frontend":   # a public env prefix ships the value to browsers from any folder
-            hits = sorted(set(hits) | set(grep(texts, PUBLIC_SERVICE_ROLE)))
+            hits = sorted(set(hits) | set(grep(texts, PUBLIC_SERVICE_ROLE, CODE_ONLY)))
         r.add(cid, sev if hits else "PASS", f"{msg}: {', '.join(hits[:6])}" if hits else "none found")
 
 

@@ -145,6 +145,11 @@ class ReviewFixes(Project):
         self.write("src/api/client.js", "createClient(u, import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY)\n")
         self.assertEqual(status(bl.baseline(self.root), "service-role-in-frontend"), "FAIL")
 
+    def test_docs_warning_about_public_service_role_is_fine(self):
+        self.write("docs/security.yml", "note: never set VITE_SUPABASE_SERVICE_ROLE_KEY\n")
+        self.write("server/x.py", "# do not expose NEXT_PUBLIC_SERVICE_ROLE\n")
+        self.assertEqual(status(bl.baseline(self.root), "service-role-in-frontend"), "PASS")
+
     def test_secrets_pass_says_history_was_scanned(self):
         self.write("a.py", "x = 1\n")
         subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], check=True)
