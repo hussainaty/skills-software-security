@@ -1,7 +1,9 @@
 """Tests for baseline.py: a project with planted problems must FAIL each check by id; a clean one must pass."""
 import contextlib
 import io
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE / "scripts"))
 import baseline as bl  # noqa: E402
+
+def _force_rm(path):
+    """git marks its object files read-only; on Windows rmtree must clear that bit first."""
+    def onerror(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    key = "onexc" if sys.version_info >= (3, 12) else "onerror"
+    shutil.rmtree(path, **{key: onerror})
+
 
 KEY = "AK" + "IA" + "Z3XQ7PLM2WRT8KVB"   # fake, built at run time
 
@@ -27,7 +38,7 @@ class Project(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.root), "init", "-q"], check=True)
 
     def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        _force_rm(self.root)
 
     def write(self, rel, text):
         p = self.root / rel

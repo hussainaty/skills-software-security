@@ -3,7 +3,9 @@ import contextlib
 import io
 import json
 import random
+import os
 import shutil
+import stat
 import string
 import subprocess
 import sys
@@ -13,6 +15,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import secret_scan as ss  # noqa: E402
+
+def _force_rm(path):
+    """git marks its object files read-only; on Windows rmtree must clear that bit first."""
+    def onerror(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    key = "onexc" if sys.version_info >= (3, 12) else "onerror"
+    shutil.rmtree(path, **{key: onerror})
+
 
 rnd = random.Random(7)
 
@@ -37,7 +48,7 @@ class Base(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="secscan-"))
 
     def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        _force_rm(self.root)
 
     def write(self, rel, text):
         p = self.root / rel
