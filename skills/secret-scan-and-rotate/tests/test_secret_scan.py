@@ -145,6 +145,19 @@ class ReviewFixes(Base):
         hist = [f for f in ss.scan(self.root) if f["where"] == "history"]
         self.assertEqual([(f["rule"], f["file"]) for f in hist], [("sensitive-file", ".env")])
 
+    def test_committed_env_still_present_is_not_history_only(self):
+        git(self.root, "init", "-q")
+        self.write(".env", "DEBUG=1\n")
+        git(self.root, "add", "-A"); git(self.root, "commit", "-qm", "oops")
+        hist = [f for f in ss.scan(self.root) if f["where"] == "history"]
+        self.assertTrue(hist[0]["still_in_files"])
+
+    def test_git_quoted_paths_are_decoded(self):
+        self.assertEqual(ss.unquote_git_path('"b/a\\tb.py"'), "b/a\tb.py")
+        self.assertEqual(ss.unquote_git_path('"b/say \\"hi\\".py"'), 'b/say "hi".py')
+        self.assertEqual(ss.unquote_git_path('"b/caf\\303\\251.py"'), "b/café.py")
+        self.assertEqual(ss.unquote_git_path("b/plain.py"), "b/plain.py")
+
     def test_short_password_fully_masked(self):
         pw = "Hunter2024x"
         self.write("db.txt", f"postgres://app:{pw}@db/prod\n")

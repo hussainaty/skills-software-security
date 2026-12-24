@@ -131,6 +131,14 @@ def scan_tree(root: Path):
                     yield {"rule": rule, "where": "files", "file": rel, "line": i, "value": v}
 
 
+def unquote_git_path(name: str) -> str:
+    """git C-quotes unusual paths ("a\\tb.py", "caf\\303\\251"); decode them back to the real name."""
+    if not (len(name) >= 2 and name.startswith('"') and name.endswith('"')):
+        return name
+    raw = name[1:-1].encode("utf-8").decode("unicode_escape")   # escapes -> code points 0-255 per byte
+    return raw.encode("latin-1", "replace").decode("utf-8", "replace")
+
+
 def scan_history(root: Path):
     try:   # history of this folder only, so a package inside a monorepo works too
         out = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "log", "--all", "-p",
@@ -144,8 +152,7 @@ def scan_history(root: Path):
             commit = line.split()[1][:10]
         elif line.startswith("+++ "):
             name = line[4:].strip()
-            if name.startswith('"') and name.endswith('"'):
-                name = name[1:-1]
+            name = unquote_git_path(name)
             file = name[2:] if name.startswith("b/") else ""
             if file and SENSITIVE_FILES.search(file) and not SAFE_ENV.search(file):
                 yield {"rule": "sensitive-file", "where": "history", "file": file, "commit": commit, "value": ""}
@@ -160,6 +167,7 @@ def scan(root: Path, history: bool = True) -> list[dict]:
     for f in findings:
         f["local_only"] = f["file"] in local_only
     current = {f["value"] for f in findings if f["value"] and not f["local_only"]}
+    current_files = {f["file"] for f in findings if f["rule"] == "sensitive-file" and not f["local_only"]}
     if history and git_top(root):
         seen = set()
         for f in scan_history(root):
@@ -167,7 +175,8 @@ def scan(root: Path, history: bool = True) -> list[dict]:
             if key in seen:
                 continue
             seen.add(key)
-            f["still_in_files"] = f["value"] in current
+            f["still_in_files"] = (f["file"] in current_files) if f["rule"] == "sensitive-file" \
+                else f["value"] in current
             findings.append(f)
     for f in findings:          # never keep the raw value past this point
         f["masked"] = mask(f.pop("value"), f["rule"]) if f.get("value") else ""

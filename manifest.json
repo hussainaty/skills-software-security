@@ -5,7 +5,7 @@
     {
       "name": "secret-scan-and-rotate",
       "description": "Finds leaked secrets (API keys, tokens, passwords, private keys, .env files) in a project's current files AND its whole git history, always printing values masked, then walks through replacing each leaked key without breaking the app. Use when the user asks whether a repo is safe to publish, before making a repo public, after a key may have leaked, when a provider emails about an exposed key, or as part of a security baseline.",
-      "tree_sha256": "ba8e263e9155e5692b2511fb713ccac2ea3b81bc98e13eef98d8886bf017c6a7"
+      "tree_sha256": "aad9c6c7263bda4d047143c0171f38736d01d3adfb786c248d8dd9f58ca0c02d"
     },
     {
       "name": "secure-baseline",

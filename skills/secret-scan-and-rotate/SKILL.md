@@ -63,6 +63,6 @@ Rotating is outward-facing. The user does steps 1 and 4 in the provider's dashbo
 
 ## Measured
 
-- **Unit tests** (`tests/`, 15): planted keys in 4 formats; keys and `.env` files present only in history; quoted JSON key names; non-ASCII paths; a subfolder of a larger repo; git-ignored local `.env` reported as info, not as a leak; masking in output and JSON; a clean project; the allow comment.
+- **Unit tests** (`tests/`, 17): planted keys in 4 formats; keys and `.env` files present only in history; quoted JSON key names; non-ASCII paths; a subfolder of a larger repo; git-ignored local `.env` reported as info, not as a leak; masking in output and JSON; a clean project; the allow comment.
 - **Real-repo check:** scanning this skills repo (11 area folders, about 1,000 files, full history) took about 10 s and gave 0 findings. That came after fixing a false positive on `DEFAULT_AUTHORING_SOURCE = PACKAGE_ROOT.parent`.
 - **Lift:** not measured yet. The eval case `leak-in-history` needs a shell, and `plugin eval` won't sandbox one on Windows. Run it on Linux or macOS.
