@@ -10,7 +10,7 @@
     {
       "name": "secure-baseline",
       "description": "Runs a security baseline on a small web or app project and reports each check as PASS, FAIL, WARN or SKIP with an id - leaked secrets in files and git history, .env handling, lockfiles, debug mode, Supabase service_role keys in frontend code, tables without row-level security, open Firebase rules, CORS with credentials, disabled JWT or TLS checks, SQL built from strings, root containers, unsafe GitHub Actions, and (with a URL) the live site's security headers and cookies. Use before launching or publishing, when the user asks \"is my app secure\", \"are we too small to be hacked\", or for a periodic check of a small project.",
-      "tree_sha256": "1f55c57b8774d29ba9656c1ea08bdb1a2579db3924f3c1da7b9ffccd2a339cdc"
+      "tree_sha256": "f0976767069a36eae32a801b6081bf4a5d9ee76c958c081b15c2e055f7019f4d"
     }
   ]
 }

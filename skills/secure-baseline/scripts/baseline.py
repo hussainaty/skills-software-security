@@ -160,7 +160,7 @@ CODE_ONLY = re.compile(r"\.(js|jsx|ts|tsx|mjs|cjs|vue|svelte|html)$|(^|/)\.env",
 
 def check_patterns(texts, r: Report):
     for cid, sev, rx, path_rx, msg in PATTERNS:
-        hits = grep(texts, rx, path_rx, SERVER_PATHS if cid == "service-role-in-frontend" else None)
+        hits = grep(texts, rx, path_rx, SERVER_PATHS if path_rx else None)
         if cid == "service-role-in-frontend":   # a public env prefix ships the value to browsers from any folder
             hits = sorted(set(hits) | set(grep(texts, PUBLIC_SERVICE_ROLE, CODE_ONLY)))
         r.add(cid, sev if hits else "PASS", f"{msg}: {', '.join(hits[:6])}" if hits else "none found")
