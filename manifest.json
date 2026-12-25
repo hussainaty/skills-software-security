@@ -5,22 +5,22 @@
     {
       "name": "agent-and-mcp-safety",
       "description": "Read-only safety audit of AI-agent setups - MCP server lists (.mcp.json, Claude, Cursor, Codex and desktop configs), agent settings and hooks, installed skills and instruction files (CLAUDE.md, AGENTS.md, SKILL.md) - for unpinned or @latest MCP packages, plain-http remote servers, privileged containers, literal secrets in config, curl-pipe-to-shell installs, permission bypass modes, blanket shell permissions, hooks that call the network, skill scripts that read credential stores or send environment variables out, hidden Unicode and instruction-override phrases. Use before installing a new MCP server, plugin or skill, when auditing ~/.claude or a repo's agent config, or after a supply-chain scare.",
-      "tree_sha256": "5e833d11574cb840e096a3fe4e5fa552f69932c77b12ef2691cb98fd3b478d24"
+      "tree_sha256": "2cb4b4ac8c5af9ab4112a5652da6675bd8e32f2fd069d853ad8d2ca6bd6165f3"
     },
     {
       "name": "dependency-risk",
       "description": "Supply-chain check of a project's dependencies (package.json and package-lock.json, requirements.txt, uv.lock, poetry.lock, Cargo.lock) - known vulnerabilities and malicious packages from OSV with the version that fixes them, releases published in the last few days, look-alike package names, \"latest\" or any-version ranges, missing lockfiles, packages from links without a fixed commit, http downloads, missing integrity hashes and install scripts. Use before adding or updating a dependency, before a release, when reviewing a pull request that changes a lockfile, or after news of a hijacked npm or PyPI package.",
-      "tree_sha256": "07a3de5d96483e26e69f979749d85dc28b324005cc135e10317eb38d054f162a"
+      "tree_sha256": "8a5d8450be9781dd47d32196ded572f1eda731e480595a59143c7d4325dd8dd6"
     },
     {
       "name": "secret-scan-and-rotate",
       "description": "Finds leaked secrets (API keys, tokens, passwords, private keys, .env files) in a project's current files AND its whole git history, always printing values masked, then walks through replacing each leaked key without breaking the app. Use when the user asks whether a repo is safe to publish, before making a repo public, after a key may have leaked, when a provider emails about an exposed key, or as part of a security baseline.",
-      "tree_sha256": "70738a349769d7d4685240755a30afc5142e874d262963271b22986e7adabedc"
+      "tree_sha256": "ae4cd4def4517a763bc32a992fce3d1c7d151a10ea626a16ff518abcf812c4be"
     },
     {
       "name": "secure-baseline",
       "description": "Runs a security baseline on a small web or app project and reports each check as PASS, FAIL, WARN or SKIP with an id - leaked secrets in files and git history, .env handling, lockfiles, debug mode, Supabase service_role keys in frontend code, tables without row-level security, open Firebase rules, CORS with credentials, disabled JWT or TLS checks, SQL built from strings, root containers, unsafe GitHub Actions, and (with a URL) the live site's security headers and cookies. Use before launching or publishing, when the user asks \"is my app secure\", \"are we too small to be hacked\", or for a periodic check of a small project.",
-      "tree_sha256": "f0976767069a36eae32a801b6081bf4a5d9ee76c958c081b15c2e055f7019f4d"
+      "tree_sha256": "f754282c10dad7a3f0c305c879b26fab01ace125eb7503ec7ac8d737fdb87a6f"
     }
   ]
 }

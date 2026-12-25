@@ -51,11 +51,11 @@ thing is refused) are not counted, so security tools do not flag themselves.
 
 ## Measured
 
-- **Unit tests** (`tests/`, 10): a risky `.mcp.json` (unpinned, `@latest`, literal token, plain http, privileged
+- **Unit tests** (`tests/`, 11): a risky `.mcp.json` (unpinned, `@latest`, literal token, plain http, privileged
   container, value masked), risky settings and hooks (bypass mode, `Bash(*)`, curl-pipe hook, Codex no-sandbox),
   a malicious skill (hidden Unicode, injection phrase, env exfiltration, SSH key read), a safe setup with no
   findings, wrapped launch commands, Codex servers, one skill as the target, no secret in any message, and guard scripts and refusals that must not be flagged.
 - **Real setup:** `~/.claude`, `~/.codex` and an MCP library file on this machine: the first version raised 147 FAIL
   and 87 WARN, almost all from security tools' own tests and pattern lists. After the fixes: 0 FAIL, 8 WARN, each
   a script that checks for bypass flags or credential files (worth a glance, not a risk). Runs in about 40 s to 100 s.
-- **Lift:** not measured yet.
+- **Lift** (`evals/new-setup`, 2026-12-25): measured with `skill-eval` on Linux, haiku, 6 runs per arm: 5 of 6 fully right with the skill, 3 of 6 without. The misses without it were the invisible characters; the one miss with it never opened the skill and saved its report in the wrong folder.

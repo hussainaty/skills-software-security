@@ -50,7 +50,7 @@ SCRIPT_RULES = [
     ("env-exfil", "FAIL", re.compile(r"(requests\.(post|put)|fetch\(|urllib\.request|curl\s+[^\n]*(-d|--data))[^\n]*"
                                      r"(\bos\.environ\b(?!\s*[\[.])|\bprocess\.env\b(?!\s*[\[.?])|\bprintenv\b|\$\(env\)|Get-ChildItem\s+env:)", re.I),
      "sends environment variables over the network"),
-    ("pipe-to-shell", "FAIL", PIPE_SHELL, "downloads and runs code in one step (curl | sh)"),
+    ("pipe-to-shell", "FAIL", PIPE_SHELL, "downloads and runs code in one step"),
     ("disable-safety", "WARN", re.compile(r"--dangerously-skip-permissions|bypassPermissions|--yolo\b|--dangerously-bypass-approvals", re.I),
      "turns off the agent's permission checks"),
 ]

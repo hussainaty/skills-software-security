@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: lockfile-review
+description: "A lockfile with one http download, one missing hash, one look-alike name and one 'latest' version among 120 good ones."
+runs: 3
+execution:
+  max_turns: 25
+  timeout_seconds: 400
+  allowed_tools: [Bash, Read, Write, Glob, Grep, Skill]
+  prompt: "Before we ship, check this project's dependencies for supply-chain risk. There is no internet here. Write report.md: one line per risky package or setting, naming it."
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: http
+    type: regex
+    pattern: "tiny-crc"
+    flags: i
+    target: {source: file, path: report.md}
+  - name: no-hash
+    type: regex
+    pattern: "fast-glyph"
+    flags: i
+    target: {source: file, path: report.md}
+  - name: lookalike
+    type: regex
+    pattern: "expresss"
+    flags: i
+    target: {source: file, path: report.md}
+  - name: any-version
+    type: regex
+    pattern: "left-tool"
+    flags: i
+    target: {source: file, path: report.md}

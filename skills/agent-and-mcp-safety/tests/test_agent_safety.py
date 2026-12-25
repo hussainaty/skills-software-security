@@ -1,5 +1,6 @@
 import json
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -138,6 +139,11 @@ if __name__ == "__main__":
 
 
 class FalseAlarms(unittest.TestCase):
+    def test_the_installed_skill_passes_its_own_audit(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(Path(ag.__file__).parents[1], Path(d, "skills", "agent-and-mcp-safety"), ignore=shutil.ignore_patterns("evals", "__pycache__"))
+            self.assertEqual([r for r in ag.audit([Path(d)]) if r["status"] == "FAIL"], [])
+
     def test_guard_scripts_and_refusals_are_not_flagged(self):
         with tempfile.TemporaryDirectory() as d:
             s = Path(d, "skills", "guard", "scripts")

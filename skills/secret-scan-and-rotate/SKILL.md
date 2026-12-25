@@ -67,6 +67,6 @@ Rotating is outward-facing. The user does steps 1 and 4 in the provider's dashbo
 
 ## Measured
 
-- **Unit tests** (`tests/`, 27): planted keys in 4 formats; keys and `.env` files present only in history; quoted JSON key names; non-ASCII paths; a subfolder of a larger repo; git-ignored local `.env` reported as info, not as a leak; masking in output and JSON; a clean project; the allow comment; Supabase anon vs service_role JWTs and new `sb_secret_` keys; allowed values in history; failed, fallback and shallow history reported instead of "clean".
+- **Unit tests** (`tests/`, 29): planted keys in 4 formats; keys and `.env` files present only in history; quoted JSON key names; non-ASCII paths; a subfolder of a larger repo; git-ignored local `.env` reported as info, not as a leak; masking in output and JSON; a clean project; the allow comment; Supabase anon vs service_role JWTs and new `sb_secret_` keys; allowed values in history; failed, fallback and shallow history reported instead of "clean".
 - **Real-repo check:** the umbrella repo and each of its 10 area repos were scanned separately, with full history (2 to 46 commits each): 0 findings. That came after fixing a false positive on `DEFAULT_AUTHORING_SOURCE = PACKAGE_ROOT.parent`.
-- **Lift:** not measured yet. The eval case `leak-in-history` needs a shell, and `plugin eval` won't sandbox one on Windows. Run it on Linux or macOS.
+- **Lift** (`evals/leak-in-history`, 2026-12-25): measured with `skill-eval` on Linux, haiku, 3 runs per arm: no difference (3 of 3 both ways), even for the token that exists only in git history.

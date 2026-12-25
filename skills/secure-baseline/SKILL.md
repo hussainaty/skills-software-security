@@ -60,4 +60,4 @@ Scope: only the project and site the user named. Never scan other people's sites
 - **Real projects:**
   - This skills repo gave 0 FAIL, 2 WARN: no .env rule, and a vendored Dockerfile running as root.
   - An engineering proof of concept gave 0 FAIL, 2 WARN. Both runs came after fixing two false alarms that the first real run exposed. A code review then found 9 more edge cases (ignored `.env`, `.env.local` rules, server-side service_role, non-Supabase SQL, multi-stage Dockerfiles and others); each now has a test.
-- **Lift:** not measured yet. The read-only eval case can't run the script, so the with-skill arm only reads this text. It scored 1.00 with and without, which shows a small repo is easy to review by reading, not that the script adds nothing. A case that grants a shell needs Linux or macOS.
+- **Lift** (`evals/launch-readiness`, 2026-12-25): measured with `skill-eval` on Linux, haiku, 3 runs per arm: no difference (3 of 3 both ways). The case gives no shell, so it tests this text and not the script.

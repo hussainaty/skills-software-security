@@ -47,4 +47,4 @@ answer, or packages come from another registry (never treated as a pass).
   and ranking, release age, and a dead service giving exit 3 instead of a pass.
 - **Real project** (`claude-collab`, 2026-12-25): 20 FAIL and 39 WARN before the update, 0 FAIL and 3 WARN after. The first run
   called npm's empty `fs` placeholder malware; that is now its own WARN and a test.
-- **Lift:** not measured yet.
+- **Lift** (`evals/lockfile-review`, 2026-12-25): measured with `skill-eval` on Linux, haiku, 3 runs per arm: no difference (3 of 3 both ways). The case is offline, so it does not test the `--online` lookups.
