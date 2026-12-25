@@ -288,9 +288,11 @@ class Clean(Base):
         def found(value):
             (self.root / "db.py").write_text(f'u = "postgres://admin:{value}@db/app"\n', encoding="utf-8")
             return [f for f in ss.scan(self.root, history=False)]
-        self.assertTrue(found("{" + rand(11)))
-        self.assertTrue(found("{ab}" + rand(11)))
-        for template in ("{password}", "{cfg.password}", "{{db_password}}", "{first}{second}", "{quote(pw)}"):
+        self.assertTrue(found("{" + "Zq7" + rand(9)))
+        self.assertTrue(found("{ab}" + "Zq7" + rand(9)))
+        self.assertTrue(found("{ab}SuperSecretPassWordHere"))
+        self.assertTrue(found("Winter{x}Longpassword"))
+        for template in ("{password}", "{cfg.password}", "{{db_password}}", "{first}{second}", "{pw}_{env}", "{pw}-x", "{prefix}-production", "{quote(pw)}"):
             self.assertEqual(found(template), [], template)
 
     def test_bad_folder(self):

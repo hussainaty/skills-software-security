@@ -41,7 +41,17 @@ RULES = [
 ASSIGN = re.compile(
     r"""(?i)\b[\w.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|pwd|access[_\-]?key|auth(?!or))[\w.\-]*["']?"""
     r"""\s*[:=]\s*["']?([A-Za-z0-9_\-/+=.]{16,})["']?""")
-PLACEHOLDER = re.compile(r"(?i)(x{4,}|your[_\-]|example|changeme|placeholder|dummy|sample|\$\{|^(?:\{{1,2}[^{}]+\}{1,2})+$|^%\(\w+\)|<[a-z_]+>|redacted|\*{3,}|0{8,})")   # whole-value {var} or {{ var }} templates, %(name)s
+PLACEHOLDER = re.compile(r"(?i)(x{4,}|your[_\-]|example|changeme|placeholder|dummy|sample|\$\{|^%\(\w+\)|<[a-z_]+>|redacted|\*{3,}|0{8,})")   # %(name)s; {var} is in is_placeholder
+TEMPLATE = re.compile(r"\{{1,2}[^{}]+\}{1,2}")
+
+
+def is_placeholder(value: str) -> bool:
+    """A marker like 'changeme', or a {var} template whose fixed text is too short or plain to be a secret."""
+    rest = TEMPLATE.sub("", value)
+    return bool(PLACEHOLDER.search(value)) or rest != value and (
+        len(rest) < 8 or all(re.fullmatch(r"[a-z]{0,12}", w) for w in re.split(r"[-_.]", rest)))
+
+
 CODE_LIKE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$|^[A-Za-z_]+$")  # a.b.c expressions, plain words
 ALLOW = "secret-scan: allow"
 ALLOWED_VALUES: set[tuple[str, str]] = set()   # (file, value) on allowed lines; cleared per scan()
@@ -85,7 +95,7 @@ def scan_line(line: str, honor_allow: bool = True):
     for rule, rx in RULES:
         for m in rx.finditer(line):
             v = m.group(1)
-            if v in seen or (rule != "private-key" and PLACEHOLDER.search(v)):
+            if v in seen or (rule != "private-key" and is_placeholder(v)):
                 continue
             seen.add(v)
             if rule == "jwt":
@@ -97,7 +107,7 @@ def scan_line(line: str, honor_allow: bool = True):
             yield rule, v
     for m in ASSIGN.finditer(line):
         v = m.group(1)
-        if v in seen or PLACEHOLDER.search(v) or entropy(v) < 3.5 or CODE_LIKE.match(v) \
+        if v in seen or is_placeholder(v) or entropy(v) < 3.5 or CODE_LIKE.match(v) \
                 or not (re.search(r"\d", v) and re.search(r"[A-Za-z]", v)):
             continue
         yield "high-entropy-assignment", v

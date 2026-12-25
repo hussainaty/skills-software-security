@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """dependency_risk.py - supply-chain check of a project's dependencies.
 
-  python dependency_risk.py DIR [--online] [--min-age-days 7] [--json out.json]
+  python dependency_risk.py DIR [--online [--send-all-names]] [--min-age-days 7] [--json out.json]
 
 Offline by default. --online sends package names and versions (nothing else) to api.osv.dev for known
 vulnerabilities, and direct npm/PyPI names to their registries for release dates.
@@ -60,20 +60,28 @@ def workspace_parents(folder: Path, scan_root: Path):
     return ups[:ups.index(top) + 1] if top in ups else []
 
 
-PUBLIC = {"npm": {"registry.npmjs.org", "registry.yarnpkg.com"}, "PyPI": {"pypi.org", "files.pythonhosted.org"},
-          "crates.io": {"github.com", "index.crates.io"}}
+PUBLIC = {"npm": {"registry.npmjs.org", "registry.yarnpkg.com"}, "PyPI": {"pypi.org", "files.pythonhosted.org", "download.pytorch.org", "download-r2.pytorch.org"},
+          "crates.io": {"index.crates.io"}}
+
+
+SEND_ALL = False          # --send-all-names: the user says no package name here is private
 
 
 def other_registry(eco: str, url: str):
     """Host of a private or mirror registry, or None for the public one. Its package names may be private."""
-    host = urllib.parse.urlsplit(re.sub(r"^(registry|sparse|git)\+", "", url)).hostname or "an unknown source"
-    return None if host in PUBLIC[eco] else host
+    if eco == "crates.io" and re.fullmatch(r"registry\+https://github\.com/rust-lang/crates\.io-index/?", url):
+        return None                                        # any other github.com source is a git dependency or a private index
+    try:
+        host = urllib.parse.urlsplit(re.sub(r"^(registry|sparse|git)\+", "", url)).hostname or "an unknown source"
+    except ValueError:
+        host = "an unknown source"
+    return None if host in PUBLIC[eco] or SEND_ALL and not url.startswith("git+") else host
 
 
 def report_others(rel: str, others: list, out: list):
     if others:
         out.append(finding("WARN", "other-registry", rel, f"{len(others)} package(s) come from {', '.join(sorted(set(others))[:4])}, not the public registry: "
-                           "not looked up for vulnerabilities; use that registry's own scanner"))
+                           "not looked up, because the names may be private (use that registry's own scanner, or --send-all-names)"))
 
 
 def npm(root: Path, rel: str, out: list, pk: set, direct: set, scan_root: Path):
@@ -136,9 +144,22 @@ def norm(n: str) -> str:
     return re.sub(r"[-_.]+", "-", n).lower()
 
 
-def requirements(f: Path, rel: str, out: list, pk: set, direct: set):
-    loose = []
-    for line in f.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+def company_index(files: list):
+    """Host of the first non-public index named in any requirements file: files include each other, so it counts for all of them."""
+    for f in files:
+        for line in f.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            line = re.sub(r"(^|\s)#.*", "", line)
+            for a, b in re.findall(r"(?:^|\s)(?:--(?:extra-)?index-url[ =]+(\S+)|-i[ =]*(https?://\S+|\$\S+))", line):
+                host = other_registry("PyPI", (a or b).strip("\"'"))
+                if host:
+                    return host
+    return None
+
+
+def requirements(f: Path, rel: str, out: list, pk: set, direct: set, index=None):
+    loose, others = [], []
+    text = f.read_text(encoding="utf-8-sig", errors="replace")
+    for line in text.splitlines():
         s = re.sub(r"(^|\s)#.*", "", line).strip().rstrip("\\").strip()
         if not s:
             continue
@@ -159,10 +180,13 @@ def requirements(f: Path, rel: str, out: list, pk: set, direct: set):
                 out.append(finding("WARN", "not-from-registry", rel, f"{name} is installed from a link without a fixed commit"))
             continue
         e = re.fullmatch(r"={2,3}\s*([\w.+!\-]+)", spec)
-        if e:
+        if e and index:
+            others.append(index)
+        elif e:
             pk.add(("PyPI", norm(name), e.group(1))); direct.add(("PyPI", norm(name), e.group(1)))
         else:
             loose.append(name)
+    report_others(rel, others, out)
     if loose:
         out.append(finding("WARN", "not-pinned", rel, f"{len(loose)} package(s) without an exact version: {', '.join(loose[:10])}"))
 
@@ -200,11 +224,14 @@ def toml_lock(f: Path, rel: str, out: list, pk: set, direct: set, eco: str):
             names |= {norm(x["name"]) for g in groups for x in g if isinstance(x, dict) and "name" in x}
     for p in d.get("package", []):
         src = p.get("source")
-        local = isinstance(src, dict) and any(k in src for k in ("editable", "virtual", "directory", "path", "git")) or eco == "crates.io" and not src
+        local = isinstance(src, dict) and (src.get("type") in ("directory", "file")      # Poetry; uv uses the key names
+                                              or any(k in src for k in ("editable", "virtual", "directory", "path"))) or eco == "crates.io" and not src
         if not p.get("version") or local:
             continue
-        url = (src.get("registry") or src.get("url") or "") if isinstance(src, dict) else src or ""
+        url = (src.get("registry") or src.get("url") or src.get("git") or "") if isinstance(src, dict) else src or ""
         other = other_registry(eco, url) if url else None
+        if isinstance(src, dict) and (src.get("type") == "git" or "git" in src):
+            other = "a git repository"
         if other:
             others.append(other)
             continue
@@ -218,7 +245,7 @@ def toml_lock(f: Path, rel: str, out: list, pk: set, direct: set, eco: str):
 
 
 def collect(root: Path):
-    out, pk, direct, files = [], set(), set(), []
+    out, pk, direct, files, reqs = [], set(), set(), [], []
     for base, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in SKIP]
         b = Path(base)
@@ -227,7 +254,7 @@ def collect(root: Path):
             if n == "package.json":
                 npm(b, rel, out, pk, direct, root)
             elif re.fullmatch(r"requirements[\w.\-]*\.txt", n):
-                requirements(b / n, rel, out, pk, direct)
+                reqs.append((b / n, rel))
             elif n in ("uv.lock", "poetry.lock"):
                 toml_lock(b / n, rel, out, pk, direct, "PyPI")
             elif n == "Cargo.lock":
@@ -235,6 +262,9 @@ def collect(root: Path):
             else:
                 continue
             files.append(rel)
+    index = company_index([f for f, _ in reqs])
+    for f, rel in reqs:
+        requirements(f, rel, out, pk, direct, index)
     return out, pk, direct, files
 
 
@@ -304,13 +334,19 @@ def main(argv=None) -> int:
             s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir"); ap.add_argument("--online", action="store_true")
+    ap.add_argument("--send-all-names", action="store_true", help="also look up packages from other registries: no name here is private")
     ap.add_argument("--min-age-days", type=int, default=7); ap.add_argument("--json")
     a = ap.parse_args(argv)
+    global SEND_ALL
+    SEND_ALL = a.send_all_names
     root = Path(a.dir).resolve()
     if not root.is_dir():
         print(f"error: not a folder: {root}", file=sys.stderr)
         return 2
-    out, pk, direct, files = collect(root)
+    try:
+        out, pk, direct, files = collect(root)
+    finally:
+        SEND_ALL = False
     if not files:
         print("error: no package.json, requirements*.txt, uv.lock, poetry.lock or Cargo.lock found", file=sys.stderr)
         return 2

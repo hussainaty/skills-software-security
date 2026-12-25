@@ -73,10 +73,28 @@ class Planted(unittest.TestCase):
         self.assertIn("http://e.example without TLS", json.dumps(out))
         self.assertEqual(sum(r["id"] == "secret-in-config" for r in out), 2)       # the URL parameter and the rule
 
+    def test_a_token_in_any_allow_rule_is_found(self):
+        for rule, bad in ((f"Bash(GH_TOKEN={FAKE_GH} gh api user)", 1), ("Bash(MY_TOKEN=" + "ab1" * 6 + " run)", 1), (f"mcp__x({FAKE_GH})", 1),
+                          ("Bash(API_BASE=https://api.example.org/v1 API_" + "TOKEN=" + "abcd1234" * 3 + " run)", 1),
+                          ("Bash(SECRET" + "_NAME=projects/p1/secrets/db1/v2 run)", 0), ("Bash(SECRET" + "=projects/p1/secrets/db1/v2 run)", 0),
+                          ('Bash(GIT_AUTHOR_DATE="2026-01-01T10:00:00" git commit:*)', 0), ("Bash(GIT_AUTHOR_EMAIL=someone@company.example git commit:*)", 0),
+                          ("Bash(SSH_AUTH_SOCK=/run/user/1000/keyring/ssh x)", 0), ("Bash(TOKEN" + "_FILE=./config/service1.json x)", 0),
+                          ("Bash(MY_TOKEN=$OTHER_TOKEN_NAME_HERE run)", 0), ("Bash(npm run build:*)", 0)):
+            self.write(".claude/settings.json", json.dumps({"permissions": {"allow": [rule]}}))
+            out = ag.audit([self.root])
+            self.assertEqual(sum(r["id"] == "secret-in-config" for r in out), bad, rule[:12])
+            self.assertNotIn(FAKE_GH, json.dumps(out))
+
     def test_wrapped_launch_commands(self):
         for cmd, args in (("cmd", ["/c", "npx", "-y", "foo@latest"]), ("C:\\Windows\\System32\\cmd.exe", ["/d", "/s", "/c", "npx -y foo@latest"]),
                           ("powershell.exe", ["-NoProfile", "-Command", "npx -y foo@latest"]), ("bash", ["-lc", "cd /x && exec npx -y foo@latest"]),
-                          ("env", ["A=1", "npx", "foo@latest"])):
+                          ("env", ["A=1", "npx", "foo@latest"]), ("env", ["-i", "-u", "X", "npx", "foo@latest"]), ("env", ["-S", "npx -y foo@latest"]),
+                          ("cmd", ["/c", "C:\\Program Files\\nodejs\\npx.cmd", "-y", "foo@latest"]), ("cmd", ["/c", '"npx -y foo@latest"']),
+                          ("cmd", ["/c", '"C:\\Program Files\\nodejs\\npx.cmd" -y foo@latest']), ("cmd", ["/c", "cd x&&npx -y foo@latest"]),
+                          ("powershell", ["-NoProfile", "npx -y foo@latest"]), ("pwsh", ["-ExecutionPolicy", "Bypass", "-Command", "& npx -y foo@latest"]),
+                          ("bash", ["-c", "set -e\nexport A=1\ncd /x \\\n && true\nnpx -y foo@latest"]), ("powershell", ["-NoP", "-Exec", "Bypass", "-Command", "npx -y foo@latest"]),
+                          ("powershell", ["/NoProfile", "/Command", "npx -y foo@latest"]), ("pwsh", ["-w", "hidden", "-c", "npx", "-y", "foo@latest"]),
+                          ("sh", ["-c", "A=1 npx -y foo@latest; true"])):
             self.write(".mcp.json", json.dumps({"mcpServers": {"x": {"command": cmd, "args": args}}}))
             self.assertEqual(self.found(), {("mcp-unpinned", "FAIL")}, cmd)
         self.write(".mcp.json", json.dumps({"mcpServers": {"x": {"command": "cmd", "args": ["/c", "npx", "-y", "foo@1.2.3"]}}}))

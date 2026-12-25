@@ -50,8 +50,8 @@ class T(unittest.TestCase):
     def test_requirements(self):
         self.put("requirements.txt", "requests==2.33.0 --hash=sha256:aa  # ok\nreqeusts==1.0\nflask>=2\n--extra-index-url https://p.example\n-i http://p.example\ntool @ git+https://github.com/x/y\n")
         out, pk, _, _ = dr.collect(self.d.resolve())
-        self.assertEqual({r["id"] for r in out}, {"lookalike-name", "not-pinned", "extra-index", "plain-http", "not-from-registry"})
-        self.assertIn(("PyPI", "requests", "2.33.0"), pk)
+        self.assertEqual({r["id"] for r in out}, {"lookalike-name", "not-pinned", "extra-index", "plain-http", "not-from-registry", "other-registry"})
+        self.assertEqual(pk, set())                          # a company index: no name is queued for lookup
 
     @unittest.skipUnless(dr.tomllib, "Python 3.11+")
     def test_toml_locks_skip_local_packages(self):
@@ -65,9 +65,56 @@ class T(unittest.TestCase):
         out, pk, _, _ = dr.collect(self.d.resolve())
         self.assertEqual((pk, [r["id"] for r in out]), (set(), ["other-registry"]))
         self.assertIn("corp.example", out[0]["message"]); self.assertNotIn("pw", out[0]["message"])
-        with mock.patch.object(dr, "get", side_effect=AssertionError("nothing may be sent")):
+        bodies = []
+
+        def answer(request, timeout=None):
+            bodies.append(f"{request.full_url} {request.data}")
+            return io.StringIO('{"results": []}')
+        with mock.patch.object(dr.urllib.request, "urlopen", side_effect=answer):
             code, text = self.run_main("--online")
+        self.assertNotIn("lodash", " ".join(bodies))
         self.assertEqual(code, 3); self.assertIn("another registry", text)
+
+    def test_company_index_in_any_requirements_file(self):
+        for index in ("--index-url https://corp.example/s", "-ihttps://corp.example/s", "--no-cache-dir --extra-index-url https://corp.example/s", "--index-url=https://[bad", "-i ${INDEX}"):
+            self.put("requirements.txt", index + "\n-r requirements-app.txt\n"); self.put("requirements-app.txt", "corp-lib==1.0\n")
+            self.assertEqual(dr.collect(self.d.resolve())[1], set(), index)
+        self.put("requirements.txt", "-i https://corp.example/s\n-r requirements-app.txt\n")
+        sent = []
+
+        def answer(request, timeout=None):
+            sent.append(request.full_url)
+            return io.StringIO(json.dumps({"results": [{}], "urls": []}))
+        with mock.patch.object(dr.urllib.request, "urlopen", side_effect=answer):
+            code, text = self.run_main("--online", "--send-all-names")
+        self.assertEqual((code, len(sent)), (0, 2)); self.assertIn("1 exact", text); self.assertEqual(self.run_main()[0], 0); self.assertFalse(dr.SEND_ALL)
+
+    def test_a_public_extra_index_keeps_the_checks(self):
+        self.put("requirements.txt", "--extra-index-url https://download.pytorch.org/whl/cu121\ntorch==2.3.0\nrequests==2.19.0\n")
+        self.assertEqual(len(dr.collect(self.d.resolve())[1]), 2)
+
+    @unittest.skipUnless(dr.tomllib, "Python 3.11+")
+    def test_git_packages_are_reported_not_skipped(self):
+        self.put("poetry.lock", '[[package]]\nname="x"\nversion="1"\nsource={type="git", url="https://github.com/a/b"}\n')
+        self.put("u/uv.lock", '[[package]]\nname="y"\nversion="1"\nsource={git="https://pypi.org/a?rev=1"}\n')
+        out, pk, _, _ = dr.collect(self.d.resolve())
+        self.assertEqual((pk, sum(r["id"] == "other-registry" for r in out)), (set(), 2))
+
+    def test_requirements_from_the_public_index_are_looked_up(self):
+        self.put("requirements.txt", "-i https://pypi.org/simple\nrequests==2.33.0\n")
+        out, pk, direct, _ = dr.collect(self.d.resolve())
+        self.assertEqual((out, pk, direct), ([], {("PyPI", "requests", "2.33.0")}, {("PyPI", "requests", "2.33.0")}))
+
+    @unittest.skipUnless(dr.tomllib, "Python 3.11+")
+    def test_private_crates_and_local_poetry_packages(self):
+        pkg = '[[package]]\nname="{}"\nversion="1.0"\nsource={}\n'
+        self.put("Cargo.lock", pkg.format("a", '"git+https://github.com/acme/private#abc"') + pkg.format("b", '"registry+https://github.com/acme/private-index"')
+                 + pkg.format("serde", '"sparse+https://index.crates.io/"'))
+        self.put("p/poetry.lock", pkg.format("mylib", '{type="directory", url="../mylib"}') + pkg.format("corp", '{type="legacy", url="https://corp.example/simple"}'))
+        self.put("p/pyproject.toml", '[project]\ndependencies=["mylib"]\n')
+        out, pk, _, _ = dr.collect(self.d.resolve())
+        self.assertEqual(pk, {("crates.io", "serde", "1.0")})
+        self.assertEqual(sorted((r["where"], r["message"][:12]) for r in out), [("Cargo.lock", "2 package(s)"), ("p/poetry.lock", "1 package(s)")])
 
     @unittest.skipUnless(dr.tomllib, "Python 3.11+")
     def test_direct_dependencies_of_uv_and_poetry(self):

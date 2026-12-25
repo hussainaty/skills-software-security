@@ -41,6 +41,7 @@ SECRET = re.compile(r"(sk-ant-[A-Za-z0-9_\-]{20,}|sk-(?:proj-)?[A-Za-z0-9]{20,}|
                     r"|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{35}|sb_secret_[A-Za-z0-9_\-]{10,}"
                     r"|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})")
 SECRET_KEY_NAME = re.compile(r"(token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key|auth)", re.I)
+ASSIGNED_KEY = re.compile(r"token|secret|passw(or)?d|api_?key|access_?key|private_?key", re.I)
 HIDDEN = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
 PIPE_SHELL = re.compile(r"(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b[^|\n]*\|\s*(sudo\s+)?(ba|z)?sh\b|(irm|iwr|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b[^|\n]*\|\s*(iex|Invoke-Expression)\b|base64\s+(-d|--decode)[^|\n]*\|\s*(ba)?sh", re.I)
 SCRIPT_RULES = [
@@ -75,29 +76,63 @@ def commands(cmd: str, args: list[str]) -> list[tuple[str, list[str]]]:
     def base(word):
         return re.sub(r"\.(cmd|exe|bat|ps1)$", "", re.split(r"[\\/]", word.strip("\"'"))[-1].lower())
 
-    runner, script = base(cmd), None
-    for i, a in enumerate(args):
-        flag = a.lower()
-        if runner == "cmd" and flag in {"/c", "/k"} or runner in {"powershell", "pwsh"} and flag in {"-command", "-c", "/c", "/command"}:
-            script = " ".join(args[i + 1:]); break
-        if runner in {"sh", "bash", "zsh", "dash"} and re.fullmatch(r"-[a-z]*c", flag):
-            script = args[i + 1] if i + 1 < len(args) else ""; break
-    if script is None and runner == "env":
-        script = " ".join(args)
-    if script is None:
+    runner, rest, i = base(cmd), None, 0
+    low = [a.lower() for a in args]
+    if runner == "cmd":
+        i = next((n for n, a in enumerate(low) if a in {"/c", "/k"}), None)
+        rest = None if i is None else args[i + 1:]
+    elif runner in {"powershell", "pwsh"}:
+        # PowerShell takes any prefix of an option name, with - or /; these are followed by a value
+        valued = ("executionpolicy", "ep", "windowstyle", "version", "outputformat", "inputformat", "configurationname", "workingdirectory", "wd",
+                  "psconsolefile", "settingsfile", "custompipename")
+        while i < len(args):
+            m = re.fullmatch(r"(?:--?|/)([a-z]+)", low[i])
+            if not m:
+                rest = args[i:]; break                              # the first plain argument is the command
+            flag = m.group(1)
+            if "command".startswith(flag):
+                rest = args[i + 1:]; break
+            if "file".startswith(flag) or flag in {"e", "ec"} or flag.startswith("en"):
+                break
+            i += 2 if any(v.startswith(flag) for v in valued) else 1
+    elif runner in {"sh", "bash", "zsh", "dash"}:
+        i = next((n for n, a in enumerate(args) if re.fullmatch(r"-[a-z]*c", a)), None)
+        rest = None if i is None else args[i + 1:i + 2]
+    elif runner in {"env", "sudo", "exec", "call"}:
+        while i < len(args) and (args[i].startswith("-") or re.match(r"[A-Za-z_]\w*=", args[i])):
+            i += 2 if args[i] in {"-u", "-C", "--unset", "--chdir"} else 1
+        rest = args[i:]
+        split = next((n for n, a in enumerate(args[:i]) if a in {"-S", "--split-string"}), None)
+        rest = args[split + 1:] if split is not None else rest
+    if rest is None:
         return [(runner, args)]
-    out = []
-    for part in re.split(r"&&|\|\||[;&|\n]", script):
-        try:
-            words = shlex.split(part, posix=False)
-        except ValueError:
-            words = part.split()
-        words = [w.strip("\"'") for w in words]
-        while words and (words[0] in {"exec", "env", "call", "sudo"} or re.match(r"[A-Za-z_]\w*=", words[0])):
-            words.pop(0)
-        if words:
-            out += commands(words[0], words[1:])
+    # one string is a command line; a list already has its words apart (a path in it may hold spaces)
+    words = rest
+    if rest and " " in rest[0] and (len(rest) == 1 or not re.search(r"[\\/]", rest[0].split(" ")[0])):
+        words = split_words(rest[0]) + rest[1:]
+        if len(words) == 1 and " " in words[0]:                     # the whole command was in quotes
+            words = split_words(words[0])
+    out, part = [], []
+    for w in words + [";"]:
+        if w not in {"&&", "||", "&", ";", "|"}:
+            part.append(w); continue
+        while part and re.match(r"[A-Za-z_]\w*=", part[0]):
+            part.pop(0)
+        if part:
+            out += commands(part[0], part[1:])
+        part = []
     return out
+
+
+def split_words(text: str) -> list[str]:
+    """Words and operators of a command line. Quotes group and are removed; backslashes stay (Windows paths)."""
+    try:
+        lex = shlex.shlex(re.sub(r"\r?\n", " ; ", re.sub(r"\\\r?\n", " ", text)), posix=False, punctuation_chars="&|;")
+        lex.whitespace_split, lex.commenters = True, ""
+        words = list(lex)
+    except ValueError:
+        words = text.split()
+    return [w.strip("\"'") for w in words]
 
 
 def walk(root: Path):
@@ -194,8 +229,11 @@ def check_settings(data, where, add):
             add("WARN", "broad-allow", where, f"'{r}' lets the agent run any shell command without asking")
         elif m := re.match(r"^(Bash|PowerShell)\((curl|wget|rm|git push|sudo|ssh|scp)", r):
             add("WARN", "broad-allow", where, f"'{m.group(0)} ...)' pre-approves a command that can send data out or delete")
-            if SECRET.search(r) or re.search(r"\bBearer\s+[A-Za-z0-9_\-.=]{16,}", r):      # the rule itself is never printed
-                add("FAIL", "secret-in-config", where, f"the allow rule '{m.group(0)} ...)' has a literal token in it")
+        assigned = any(ASSIGNED_KEY.search(k) and not re.search(r"_(name|id|path|file|arn|url|dir)$", k, re.I)
+                       and not ("/" in v and all(len(part) < 16 for part in v.split("/"))) and re.search(r"\d", v) and v[0] not in "./~" and not PLACEHOLDER.search(v)
+                       for k, v in re.findall(r"\b(\w+)=[\"']?([\w\-+/=.]{16,})", r))
+        if assigned or SECRET.search(r) or re.search(r"\bBearer\s+[A-Za-z0-9_\-.=]{16,}", r):
+            add("FAIL", "secret-in-config", where, f"an allow rule for {r.split('(')[0] if re.match('[A-Za-z]+[(]', r) else 'a tool'} has a literal token in it")   # never printed
     if isinstance(data, dict) and data.get("enableAllProjectMcpServers"):
         add("WARN", "auto-project-mcp", where, "every project's .mcp.json servers start without asking")
     hooks = data.get("hooks", {}) if isinstance(data, dict) else {}

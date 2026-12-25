@@ -14,7 +14,9 @@ python scripts/dependency_risk.py DIR --online        # also OSV vulnerabilities
 
 Standard library only (TOML lockfiles need Python 3.11+). It installs nothing and runs no package code.
 `--online` sends package names and versions to api.osv.dev, and direct dependency names to the npm or PyPI
-registry. Packages locked to any other registry are listed as `other-registry` and never sent. Ask first if a
+registry. Packages locked to any other registry, or in requirements files where one names a company
+index, are listed as `other-registry` and never sent. `--send-all-names` looks them up too: use it only when no name
+is private. An index set only in `pip.conf` or an environment variable is not seen. Ask first if a
 project uses private package names.
 
 Exit codes: 0 no FAIL, 1 a FAIL, 2 nothing to check, 3 `--online` could not look something up: a service did not
@@ -41,7 +43,7 @@ answer, or packages come from another registry (never treated as a pass).
 
 ## Measured
 
-- **Unit tests** (`tests/`, 12): risky and clean npm projects, workspaces, requirements files, TOML lockfiles, company mirrors, direct uv and Poetry packages, OSV alias merging
+- **Unit tests** (`tests/`, 17): risky and clean npm projects, workspaces, requirements files, TOML lockfiles, company mirrors, direct uv and Poetry packages, OSV alias merging
   and ranking, release age, and a dead service giving exit 3 instead of a pass.
 - **Real project** (`claude-collab`, 2026-12-25): 20 FAIL and 39 WARN before the update, 0 FAIL and 3 WARN after. The first run
   called npm's empty `fs` placeholder malware; that is now its own WARN and a test.

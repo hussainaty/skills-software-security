@@ -51,7 +51,7 @@ thing is refused) are not counted, so security tools do not flag themselves.
 
 ## Measured
 
-- **Unit tests** (`tests/`, 9): a risky `.mcp.json` (unpinned, `@latest`, literal token, plain http, privileged
+- **Unit tests** (`tests/`, 10): a risky `.mcp.json` (unpinned, `@latest`, literal token, plain http, privileged
   container, value masked), risky settings and hooks (bypass mode, `Bash(*)`, curl-pipe hook, Codex no-sandbox),
   a malicious skill (hidden Unicode, injection phrase, env exfiltration, SSH key read), a safe setup with no
   findings, wrapped launch commands, Codex servers, one skill as the target, no secret in any message, and guard scripts and refusals that must not be flagged.
