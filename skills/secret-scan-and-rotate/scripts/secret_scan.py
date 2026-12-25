@@ -41,7 +41,7 @@ RULES = [
 ASSIGN = re.compile(
     r"""(?i)\b[\w.\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|pwd|access[_\-]?key|auth(?!or))[\w.\-]*["']?"""
     r"""\s*[:=]\s*["']?([A-Za-z0-9_\-/+=.]{16,})["']?""")
-PLACEHOLDER = re.compile(r"(?i)(x{4,}|your[_\-]|example|changeme|placeholder|dummy|sample|\$\{|<[a-z_]+>|redacted|\*{3,}|0{8,})")
+PLACEHOLDER = re.compile(r"(?i)(x{4,}|your[_\-]|example|changeme|placeholder|dummy|sample|\$\{|^(?:\{{1,2}[^{}]+\}{1,2})+$|^%\(\w+\)|<[a-z_]+>|redacted|\*{3,}|0{8,})")   # whole-value {var} or {{ var }} templates, %(name)s
 CODE_LIKE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$|^[A-Za-z_]+$")  # a.b.c expressions, plain words
 ALLOW = "secret-scan: allow"
 ALLOWED_VALUES: set[tuple[str, str]] = set()   # (file, value) on allowed lines; cleared per scan()

@@ -230,6 +230,10 @@ class AdvisorFixes(Base):
         self.assertEqual(code, 3, out.getvalue())
         self.assertIn("SHALLOW", out.getvalue())
 
+    def test_template_passwords_are_placeholders(self):
+        self.write("cfg.py", 'A = f"postgres://admin:{DB_PASSWORD}@db:5432/app"\nB = "mysql://u:%(pw)s@h/db"\n')
+        self.assertEqual([f for f in ss.scan(self.root, history=False)], [])
+
     def test_fresh_repo_without_commits_is_clean(self):
         git(self.root, "init", "-q")
         self.write("a.py", "x = 1\n")
@@ -279,6 +283,15 @@ class Clean(Base):
     def test_low_entropy_assignment_ignored(self):
         self.write("a.cfg", "password = aaaaaaaaaaaaaaaaaaaa\n")
         self.assertEqual(ss.scan(self.root, history=False), [])
+
+    def test_a_password_that_starts_with_a_brace_is_found(self):
+        def found(value):
+            (self.root / "db.py").write_text(f'u = "postgres://admin:{value}@db/app"\n', encoding="utf-8")
+            return [f for f in ss.scan(self.root, history=False)]
+        self.assertTrue(found("{" + rand(11)))
+        self.assertTrue(found("{ab}" + rand(11)))
+        for template in ("{password}", "{cfg.password}", "{{db_password}}", "{first}{second}", "{quote(pw)}"):
+            self.assertEqual(found(template), [], template)
 
     def test_bad_folder(self):
         self.assertEqual(ss.main([str(self.root / "missing")]), 2)
