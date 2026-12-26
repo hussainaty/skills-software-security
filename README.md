@@ -12,6 +12,7 @@ Skills:
 | `secure-baseline` | done | Checklist audit: secrets, dependencies, sign-in and sessions, security headers, database and storage access, backups, admin accounts |
 | `dependency-risk` | done | Known vulnerabilities and malware (OSV), look-alike names, very new releases, missing pins, hashes and lockfiles |
 | `agent-and-mcp-safety` | done | Audits MCP servers, agent settings, hooks and skills: unpinned servers, keys in config, bypass modes, hidden text |
+| `asvs-review` | done | Goes through OWASP ASVS 5.0.0 requirement by requirement and refuses a pass without evidence |
 | `threat-model-lite` | not built | A one-page threat model has no pass/fail result to test, and `secure-baseline` already covers the checks it would list |
 | `static-analysis-triage` | not built | Claude Code's own `/security-review` and `/code-review` already do this; it would need Semgrep or CodeQL installed to add anything |
 

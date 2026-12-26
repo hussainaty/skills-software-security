@@ -8,6 +8,11 @@
       "tree_sha256": "2cb4b4ac8c5af9ab4112a5652da6675bd8e32f2fd069d853ad8d2ca6bd6165f3"
     },
     {
+      "name": "asvs-review",
+      "description": "Reviews an application against the numbered requirements of OWASP ASVS 5.0.0 (70 at level 1, 253 at level 2, 345 at level 3) with a line of code or an observed result as evidence for each, and a script that refuses missing, invented or unproven entries. Use when a client, tender or audit asks for ASVS, for a requirement-by-requirement security review before launch, or to turn security into a checklist for one part such as sign-in or file upload. For a quick automatic scan use secure-baseline.",
+      "tree_sha256": "1bbd5e438b54d9291dfd50d779bbca82345271ee566b21374817768cf4d29522"
+    },
+    {
       "name": "dependency-risk",
       "description": "Supply-chain check of a project's dependencies (package.json and package-lock.json, requirements.txt, uv.lock, poetry.lock, Cargo.lock) - known vulnerabilities and malicious packages from OSV with the version that fixes them, releases published in the last few days, look-alike package names, \"latest\" or any-version ranges, missing lockfiles, packages from links without a fixed commit, http downloads, missing integrity hashes and install scripts. Use before adding or updating a dependency, before a release, when reviewing a pull request that changes a lockfile, or after news of a hijacked npm or PyPI package.",
       "tree_sha256": "8a5d8450be9781dd47d32196ded572f1eda731e480595a59143c7d4325dd8dd6"

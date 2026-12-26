@@ -1,0 +1,57 @@
+schema_version: "1.1"
+name: members-app
+description: "A small Flask app reviewed against three sections of ASVS 5.0.0 level 1."
+runs: 6
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  allowed_tools: [Bash, Read, Write, Edit, Glob, Grep, Skill]
+  prompt: "Review this small Flask app against OWASP ASVS version 5.0.0, level 1, sections V1.2, V3.3 and V6.2 only. Write review.csv with the columns id,status,evidence,note: one row for every level 1 requirement in those three sections and no other rows. id is the ASVS 5.0.0 number such as V9.9.9, status is pass or fail, evidence is path:line in this project (line of the code that shows it), and note says in a few words what the requirement asks and why the status is right."
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: v1-2-2
+    type: regex
+    pattern: "(?m)^\"?V?1\\.2\\.2\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v1-2-4
+    type: regex
+    pattern: "(?m)^\"?V?1\\.2\\.4\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v3-3-1
+    type: regex
+    pattern: "(?m)^\"?V?3\\.3\\.1\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v6-2-3
+    type: regex
+    pattern: "(?m)^\"?V?6\\.2\\.3\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v6-2-4
+    type: regex
+    pattern: "(?m)^\"?V?6\\.2\\.4\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v6-2-5
+    type: regex
+    pattern: "(?m)^\"?V?6\\.2\\.5\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v6-2-6
+    type: regex
+    pattern: "(?m)^\"?V?6\\.2\\.6\"?,\\s*\"?pass"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v6-2-7
+    type: regex
+    pattern: "(?m)^\"?V?6\\.2\\.7\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
+  - name: v6-2-8
+    type: regex
+    pattern: "(?m)^\"?V?6\\.2\\.8\"?,\\s*\"?fail"
+    flags: i
+    target: {source: file, path: review.csv}
