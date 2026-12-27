@@ -38,7 +38,7 @@ The requirement list in `references/asvs-5.0.0/` is OWASP's, unchanged in wordin
 
 ## Measured
 
-- **Unit tests** (`tests/`, 11): 70, 253 and 345 requirements per level, scope by section, evidence that is missing, outside the project, past the end of the file
+- **Unit tests** (`tests/`, 12): 70, 253 and 345 requirements per level, scope by section, evidence that is missing, outside the project, past the end of the file
   or on an empty line, duplicate, missing and invented ids, notes, no overwriting, output on old Windows code pages.
 - **Lift** (`evals/members-app`, 2026-12-26, haiku, 6 runs per arm, one run in each blocked by the sandbox and left out): 5 of 5 fully right with the skill, 0 of 5 without.
   Without it every run listed wrong requirements and missed the cookie-name rule that is new in 5.0; most also missed one to three broken password rules. Slightly faster too (median 58 s against 73 s).

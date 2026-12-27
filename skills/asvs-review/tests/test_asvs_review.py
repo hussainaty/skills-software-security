@@ -72,6 +72,20 @@ class Review(unittest.TestCase):
                     r.update(status="pass", evidence=evidence)
         self.edit(go)
 
+    def test_where_one_piece_of_evidence_ends(self):
+        (self.root / "my dir").mkdir()
+        for name in ("Dockerfile", ".env", "my dir/x.py"):
+            (self.root / name).write_text("a\nb\n", encoding="utf-8")
+        for good in ("db.py:3; Dockerfile:2", "db.py:3; .env:1", "db.py:3; my dir/x.py:1", "seen: sent a wrong password; Dockerfile:2",
+                     "seen: started it without a cookie; localhost:8080", "seen: opened the page by address; http://127.0.0.1:8080", "db.py:3; seen: got 401 back",
+                     "seen: login refused; status:401; no cookie set", "seen: sent a wrong password; my dir/x.py:1"):
+            self.fill(good)
+            self.assertEqual(self.check()[0], 0, good)
+        for bad in ("db.py:3; Dockerfile:9", "db.py:3; gone:1", "seen: sent a wrong password; gone.py:1", "db.py:3; looked fine",
+                    "seen: sent a wrong password; my dir/x.py:9", "seen: sent a wrong password; my dir/gone.py:1"):
+            self.fill(bad)
+            self.assertEqual(self.check()[0], 1, bad)
+
     def test_a_new_review_is_not_a_pass(self):
         code, out = self.check()
         self.assertEqual(code, 1)

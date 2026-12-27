@@ -39,10 +39,29 @@ def requirements(level: int, only: str | None = None) -> dict[str, dict]:
     return {i: r for i, r in need.items() if any(under(i, p) for p in parts)}
 
 
+def is_place(piece: str, root: Path) -> bool:
+    """path:line rather than words that end in a number: the file is there, or the name looks like a file."""
+    m = re.fullmatch(r"(.+):\d+(-\d+)?", piece)
+    if not m or "//" in piece:
+        return False
+    return (root / m[1]).is_file() or "/" in m[1] or bool(re.search(r"\w\.[A-Za-z]\w*$", m[1]))
+
+
+def split_evidence(text: str, root: Path) -> list[str]:
+    """Items are separated by semicolons, but a semicolon inside a "seen:" sentence belongs to the sentence."""
+    parts: list[str] = []
+    for piece in (p.strip() for p in text.split(";")):
+        in_sentence = parts and parts[-1].lower().startswith("seen:")
+        if in_sentence and piece and not is_place(piece, root) and not piece.lower().startswith("seen:"):
+            parts[-1] += "; " + piece
+        elif piece:
+            parts.append(piece)
+    return parts
+
+
 def bad_evidence(text: str, root: Path) -> str | None:
     """Why this evidence does not hold, or None."""
-    # a semicolon inside a "seen:" sentence belongs to the sentence
-    parts = [p.strip() for p in re.split(r";(?=\s*(?:seen:|[^;\s]+\.\w+:\d+(?:-\d+)?\s*(?:;|$)))", text, flags=re.I) if p.strip(" ;")]
+    parts = split_evidence(text, root)
     if not parts:
         return "a pass needs evidence"
     for part in parts:

@@ -10,7 +10,7 @@
     {
       "name": "asvs-review",
       "description": "Reviews an application against the numbered requirements of OWASP ASVS 5.0.0 (70 at level 1, 253 at level 2, 345 at level 3) with a line of code or an observed result as evidence for each, and a script that refuses missing, invented or unproven entries. Use when a client, tender or audit asks for ASVS, for a requirement-by-requirement security review before launch, or to turn security into a checklist for one part such as sign-in or file upload. For a quick automatic scan use secure-baseline.",
-      "tree_sha256": "1bbd5e438b54d9291dfd50d779bbca82345271ee566b21374817768cf4d29522"
+      "tree_sha256": "dddb0be3c330c51147e9c5c3fbbe800360b7cdff99f05dc3d1de28a06e342d99"
     },
     {
       "name": "dependency-risk",
