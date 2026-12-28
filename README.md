@@ -28,6 +28,16 @@ Skills:
 
 What the skills add even where the lift is zero: the same answer on every run, a CI or pre-commit check that needs no model, git history, and live headers.
 
+## External tools
+
+Larger security tools that are their own projects. Links only: nothing here is copied into this repo, installed, vendored or tested.
+
+| Tool | Licence | What it is | Needs |
+|---|---|---|---|
+| [Decepticon](https://github.com/BitterSecurity/Decepticon) | Apache-2.0 | An autonomous red-team (penetration-testing) agent: an AI that plans and carries out an engagement against a target, with red and blue modes. The installable release is a terminal CLI on a Docker Compose stack; `pip install decepticon` is a client SDK that still needs those runtime services and a model key. | Docker with Compose v2, Python 3.13+, your own LLM API key (provider charges apply) |
+
+**Only on systems you own or have written permission to test.** This is an offensive tool that acts on a target by itself; running it against anything else is illegal. Our own skills in this repo are the opposite kind — read-only checks on your own code, keys and dependencies. Keep this as a pointer; if you ever want to use it, do it in a lab or an authorised engagement, never from this machine's accounts.
+
 ## Check
 
 ```
